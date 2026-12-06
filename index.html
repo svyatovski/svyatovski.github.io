@@ -207,6 +207,17 @@ body.lefty #vit{left:auto;right:calc(154px + var(--sa-r))}
   .st{font-size:10px}.arsStats{gap:4px}.arsChips span{padding:3px 7px;font-size:12px}
 }
 
+/* ---------- магазин ---------- */
+.walletbox{display:flex;flex-direction:column;align-items:flex-end;margin-right:14px;padding:4px 10px;border:1px solid var(--line2);background:var(--panel2)}
+.walletbox small{font-size:9px;letter-spacing:.22em;color:var(--dim)}
+.walletbox b{font-size:18px;color:var(--acc);letter-spacing:.06em}
+.arsHead{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.arsHead .wal{font-size:15px;font-weight:700;color:var(--acc);letter-spacing:.08em;padding:3px 9px;border:1px solid var(--line2);background:var(--panel2)}
+.ai .pr{position:absolute;right:8px;bottom:6px;font-size:11px;font-weight:700;color:var(--acc);letter-spacing:.06em}
+.ai.lock .n{opacity:.82}
+.ai.lock{border-style:dashed}
+.btn:disabled{opacity:.45}
+
 /* бригады: выбор в меню и тег на табло */
 .seg.brig button{display:flex;align-items:center;gap:8px;text-transform:none;letter-spacing:.02em;min-width:0;text-align:left}
 .seg.brig .sw{display:inline-block;flex:0 0 auto;width:12px;height:12px;border-radius:2px;border:1px solid rgba(255,255,255,.55);box-shadow:0 0 0 1px rgba(0,0,0,.5)}
@@ -1062,6 +1073,7 @@ body.touch #capWidget { top: calc(82px + var(--sa-t)); transform: translateX(-50
       <svg class="logo" viewBox="0 0 64 64"><use href="#i-skull"/></svg>
       <div><h1>СКАУТЫ <b>БЕТА 3.0</b></h1><div class="sub">ТАКТИЧЕСКИЙ ШУТЕР</div></div>
       <div class="sp"></div>
+      <div class="walletbox"><small>СКАУТЫ</small><b id="walletVal">0</b></div>
       <div class="rankbox"><div class="rn" id="rankName">Рядовой</div><div class="xb"><i id="rankBar"></i></div><div class="xt" id="rankXp">0 XP</div></div>
     </div>
     <div class="grid">
@@ -1072,7 +1084,7 @@ body.touch #capWidget { top: calc(82px + var(--sa-t)); transform: translateX(-50
         <div class="row"><label>Бригада</label><div class="ctl seg brig" id="oBrig"></div></div>
         <h2 style="margin-top:14px">Роль</h2>
         <div class="roles" id="roles"></div>
-        <div class="row" id="rowPw"><label>Оружие</label><div class="ctl"><button type="button" class="arsBtn" id="bArs"><span class="as" id="arsSum">АК-74М · ПМ</span><span class="ab">Арсенал</span></button></div></div>
+        <div class="row" id="rowPw"><label>Оружие</label><div class="ctl"><button type="button" class="arsBtn" id="bArs"><span class="as" id="arsSum">АК-74М · ПМ</span><span class="ab">МАГАЗИН</span></button></div></div>
       </div>
       <div class="card">
         <h2>Операция</h2>
@@ -1151,7 +1163,7 @@ body.touch #capWidget { top: calc(82px + var(--sa-t)); transform: translateX(-50
     <div class="arsHint">Потяните, чтобы повернуть оружие</div>
   </div>
   <div class="arsPanel">
-    <h2 class="arsH">Арсенал</h2>
+    <div class="arsHead"><h2 class="arsH">МАГАЗИН</h2><span class="wal" id="arsWallet"></span></div>
     <div class="seg" id="arsTabs"></div>
     <div class="arsList" id="arsList"></div>
     <div class="arsStats" id="arsStats"></div>
@@ -1288,6 +1300,9 @@ const I18n = (() => {
     ['Роль', 'Role', 'Роль'],
     ['Оружие', 'Weapon', 'Зброя'],
     ['Арсенал', 'Arsenal', 'Арсенал'],
+    ['МАГАЗИН', 'SHOP', 'МАГАЗИН'],
+    ['Купить', 'Buy', 'Купити'],
+    ['Недостаточно СКАУТОВ', 'Not enough SKAUTY', 'Недостатньо СКАУТІВ'],
     ['Операция', 'Operation', 'Операція'],
     ['Карта', 'Map', 'Карта'],
     ['Режим', 'Mode', 'Режим'],
@@ -1372,9 +1387,9 @@ const I18n = (() => {
     ['FPV-ПИЛОТ', 'FPV PILOT', 'FPV-ПІЛОТ'],
     ['АРТИЛЛЕРИСТ', 'ARTILLERYMAN', 'АРТИЛЕРИСТ'],
     ['МЕДИК', 'MEDIC', 'МЕДИК'],
-    ['Бронежилет −20% урона, 3 гранаты, дымы и мины. Оружие — из «Арсенала».',
-      'Body armour −20% damage, 3 grenades, smokes and mines. Weapon — from the Arsenal.',
-      'Бронежилет −20% шкоди, 3 гранати, димові та міни. Зброя — з «Арсеналу».'],
+    ['Бронежилет −20% урона, 3 гранаты, дымы и мины. Оружие — из «Магазина».',
+      'Body armour −20% damage, 3 grenades, smokes and mines. Weapon — from the Shop.',
+      'Бронежилет −20% шкоди, 3 гранати, димові та міни. Зброя — з «Магазину».'],
     ['3 FPV-дрона с боеголовкой, мало патронов, 1 граната. F — запуск дрона.',
       '3 FPV drones with warheads, little ammo, 1 grenade. F — launch drone.',
       '3 FPV-дрони з боєголовками, мало набоїв, 1 граната. F — запуск дрона.'],
@@ -6988,12 +7003,12 @@ const Buildings = (() => {
     const o = {}; for (const k of KEYS) o[k] = new GeoBuilder({ uvScale: k === 'panel' ? 3 : 2 });
     return o;
   }
-  const wallKey = b => b.style.wall || 'plaster';
+  const wallKey = b => { const w = b.style.wall; return w === 'metal' ? 'conc' : (KEYS.indexOf(w) >= 0 ? w : 'plaster'); };
 
   /** Бокс в мировых координатах + (опционально) коллайдер. */
   function wbox(b, bk, key, x0, y0, z0, x1, y1, z1, color, o, col) {
     if (x1 - x0 < 1e-4 || y1 - y0 < 1e-4 || z1 - z0 < 1e-4) return;
-    bk[key].push().translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2).box(x1 - x0, y1 - y0, z1 - z0, color, o).pop();
+    (bk[key] || bk.plaster).push().translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2).box(x1 - x0, y1 - y0, z1 - z0, color, o).pop();
     if (col) b[col.list].push(World.addBox(x0, y0, z0, x1, y1, z1, col.f, col.m, b.id, 0));
   }
   const F_WALL = BF.WALL | BF.SOLID | BF.BULLET;
@@ -7014,7 +7029,7 @@ const Buildings = (() => {
     const key = isExt ? wallKey(b) : 'iplaster';
     const baseCol = isExt ? (b.style.wallCol !== undefined ? b.style.wallCol : 0xe8e2d0) : null;
     const tint = isExt ? 1 : IN_TINT;
-    const mat = isExt ? (b.style.wall === 'brick' ? MT.BRICK : b.style.wall === 'panel' ? MT.CONC : MT.PLASTER) : MT.PLASTER;
+    const mat = isExt ? (b.style.wall === 'brick' ? MT.BRICK : b.style.wall === 'panel' ? MT.CONC : b.style.wall === 'metal' ? MT.METAL : MT.PLASTER) : MT.PLASTER;
     const fixedLine = axis === 'x' ? Z0 + line : X0 + line;
     const A0 = axis === 'x' ? X0 : Z0;
     // бокс по (a0,a1) вдоль оси и (y0,y1)
@@ -7232,7 +7247,7 @@ const Buildings = (() => {
   function emitDecor(b, bk, first, rng) {
     const X0 = b.x0, Z0 = b.z0, w = b.w, d = b.d;
     const solid = (x0, y0, z0, x1, y1, z1, key, color) => {
-      bk[key].push().translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2).box(x1 - x0, y1 - y0, z1 - z0, color, {}).pop();
+      (bk[key] || bk.plaster).push().translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2).box(x1 - x0, y1 - y0, z1 - z0, color, {}).pop();
       if (first) b.fixed.push(World.addBox(x0, y0, z0, x1, y1, z1, BF.SOLID | BF.BULLET, MT.CONC, b.id, 0));
     };
     // цоколь по периметру (визуально)
@@ -17360,9 +17375,9 @@ const Vehicles = (() => {
    ============================================================ */
 const Drone = (() => {
   const D = { list: G.drones, active: null, pilot: null, ready: false, endT: -99, reason: '', fov: 104 };
-  const R = 0.3, R2 = R * R, HP = 52, VMAX = 29, VBOOST = 43, ACC = 38, RANGE = 1200, ALT_MAX = 90, ARM_T = 0.8, FUSE_V = 5.2;
+  const R = 0.3, R2 = R * R, HP = 52, VMAX = 32, VBOOST = 48, ACC = 38, RANGE = 3500, ALT_MAX = 160, ARM_T = 0.8, FUSE_V = 5.2;
   // Увеличенная дальность и более ёмкий игровой аккумулятор FPV.
-  const BAT_BASE = 0.48, BAT_SPD = 0.38;
+  const BAT_BASE = 0.34, BAT_SPD = 0.30;
   const IN = { fwd: 0, str: 0, up: 0, boost: false };
   const osd = D.osd = { on: false, kmh: 0, alt: 0, bat: 100, rssi: 100, noise: 0, hdg: 0, dist: 0, thr: 0, pitch: 0, roll: 0, warn: '', hit: 0, armed: false, t: 0, lost: false };
   const _p = new THREE.Vector3(), _v = new THREE.Vector3(), _e = new THREE.Vector3();
@@ -18947,7 +18962,7 @@ const UI = (() => {
   /* ---------- значения по умолчанию и хранение ---------- */
   const SET_DEF = { sens: 1, fov: 66, aa: 0, ssaa: 1, shadows: true, far: 1, mute: false, vol: 0.8, bloom: true, view: 'fp', hand: 1, touchOpacity: 0.55, touchSize: 1, aimAssist: 0, scale: 1, music: true, fps: false, autoSprint: true, aimToggle: false, vehView: 'chase', touchLook: 1 };
   const OPT = {
-    team: [{ t: 'Синие', v: 0, c: 'team0' }, { t: 'Красные', v: 1, c: 'team1' }],
+    team: [{ t: 'ЗСУ', v: 0, c: 'team0' }, { t: 'ВС РФ', v: 1, c: 'team1' }],
     map: [{ t: 'Гостомель', v: 'gostomel' }, { t: 'Бахмут', v: 'bakhmut' }, { t: 'Гостомельский аэропорт', v: 'landing' }, { t: 'Посадка', v: 'forest' }, { t: 'Буча', v: 'bucha' }],
     mode: [{ t: 'Бой', v: 'dm' }, { t: 'Захват точек', v: 'cap' }, { t: 'Выживание', v: 'surv' }],
     diff: [{ t: 'Лёгкая', v: 'easy' }, { t: 'Нормальная', v: 'normal' }, { t: 'Сложная', v: 'hard' }],
@@ -18965,7 +18980,7 @@ const UI = (() => {
     mode: { dm: 'Командный бой: очко команде за каждое убийство.', cap: '2 базы (Синие и Красные) и до 5 точек захвата (A–E): очки за захват, удержание секторов и бои.', surv: 'Волны врагов идут на вас, союзники прикрывают. У вас 3 жизни.' }
   };
   const ROLE_TXT = {
-    assault: ['СТРЕЛОК', 'Бронежилет −20% урона, 3 гранаты, дымы и мины. Оружие — из «Арсенала».', '<path d="M12 2l8 3v6c0 5-3.400 9.400-8 11-4.600-1.600-8-6-8-11V5z"/>'],
+    assault: ['СТРЕЛОК', 'Бронежилет −20% урона, 3 гранаты, дымы и мины. Оружие — из «Магазина».', '<path d="M12 2l8 3v6c0 5-3.400 9.400-8 11-4.600-1.600-8-6-8-11V5z"/>'],
     pilot: ['FPV-ПИЛОТ', '3 FPV-дрона с боеголовкой, мало патронов, 1 граната. F — запуск дрона.', '<path class="s" d="M5 5l14 14M19 5L5 19"/><circle cx="5.500" cy="5.500" r="2.800"/><circle cx="18.500" cy="5.500" r="2.800"/><circle cx="5.500" cy="18.500" r="2.800"/><circle cx="18.500" cy="18.500" r="2.800"/><rect x="9" y="9" width="6" height="6" rx="1"/>'],
     spot: ['АРТИЛЛЕРИСТ', 'Ракетный удар и 2 залпа «Град», 4 дымовых, 3 осветителя. Мало патронов.', '<circle class="s" cx="12" cy="12" r="7.500"/><path class="s" d="M12 1.500v6M12 16.500v6M1.500 12h6M16.500 12h6"/><circle cx="12" cy="12" r="1.800"/>'],
     bmp: ['БМП', 'Гусеничная машина: броня −60% урона, пушка 30 мм со взрывными снарядами и пулемёт. Не лечится, медленная.', '<path d="M3 16h18v3.500H3zM5.500 11.500h13V15h-13zM9.500 8h6v3.500h-6zM15.500 9h6.500v1.600h-6.500z"/>'],
@@ -18986,8 +19001,8 @@ const UI = (() => {
       saveOpts();
     }
     if (!('pw' in G.opts)) G.opts.pw = 'std';
-    if (!ARSENAL.primary.includes(G.opts.primary)) G.opts.primary = 'ak74m';
-    if (!ARSENAL.side.includes(G.opts.side)) G.opts.side = 'pm';
+    if (!ARSENAL.primary.includes(G.opts.primary) || !Shop.owned(G.opts.primary)) G.opts.primary = 'ak74m';
+    if (!ARSENAL.side.includes(G.opts.side) || !Shop.owned(G.opts.side)) G.opts.side = 'pm';
     G.opts.brig = clamp(G.opts.brig | 0, 0, 2);
     if (IS_MOBILE) {
       G.opts.quality = 'auto';
@@ -19104,6 +19119,7 @@ const UI = (() => {
     E.rankName.textContent = t(RANKS[i][1]);
     E.rankBar.style.width = (nx ? clamp((xp - cur) / (nx[0] - cur), 0, 1) * 100 : 100).toFixed(0) + '%';
     E.rankXp.textContent = nx ? xp + ' / ' + nx[0] + ' XP' : xp + t(' XP · максимальное звание');
+    Shop.paint();
     syncAll.forEach(f => f());
   }
   function addXp(n) { U.prof.xp = Math.max(0, (U.prof.xp | 0) + (n | 0)); saveProf(); }
@@ -19692,6 +19708,42 @@ const HUD = (() => {
   <script>
 'use strict';
 window.Cherep = window.Cherep || {};
+/* ===== 81_shop.js: валюта СКАУТЫ, инвентарь и цены магазина ===== */
+const Shop = (() => {
+  const INF = !!window.SKAUTY_INFINITE, K = INF ? 'inf_' : '';
+  const START = 1500;
+  const PRICE = { ak74m: 0, pm: 0, ak47: 350, aks74u: 400, m4: 550, storm: 600, fal: 650, rpk: 700, vss: 900, mp5: 450, rpg7: 1600, pkm: 900, svd: 1100, m82: 1800, mossberg: 500, saiga: 650, xm1014: 700, glock: 250, deagle: 500 };
+  const S = { INF, items: {} };
+  let wallet = Number(storage.get(K + 'wallet', START)); if (!Number.isFinite(wallet) || wallet < 0) wallet = START;
+  const own = new Set(storage.get(K + 'owned', []) || []);
+  const save = () => { storage.set(K + 'wallet', wallet); storage.set(K + 'owned', [...own]); };
+  S.balance = () => INF ? Infinity : wallet;
+  S.fmt = () => INF ? '∞' : String(wallet | 0);
+  /** Зарегистрировать товар (не оружие): id, цена. */
+  S.add = (id, price) => { PRICE[id] = price; };
+  S.price = id => PRICE[id] === undefined ? 500 : PRICE[id];
+  S.priceLabel = id => INF ? S.price(id) + ' СК' : S.price(id) + ' СК';
+  S.owned = id => S.price(id) <= 0 || own.has(id);
+  S.canBuy = id => !S.owned(id) && (INF || wallet >= S.price(id));
+  S.buy = id => {
+    if (S.owned(id)) return true;
+    if (!S.canBuy(id)) { try { bus.emit('toast', t('Недостаточно СКАУТОВ')); } catch (e) { /* нет HUD */ } return false; }
+    if (!INF) wallet -= S.price(id);
+    own.add(id); save(); S.paint();
+    return true;
+  };
+  S.earn = n => { n = Math.max(0, Math.round(n) | 0); if (!INF) { wallet += n; save(); } S.paint(); return n; };
+  S.paint = () => {
+    const a = document.getElementById('arsWallet'), b = document.getElementById('walletVal');
+    if (a) a.textContent = S.fmt() + ' СК'; if (b) b.textContent = S.fmt();
+  };
+  return S;
+})();
+</script>
+
+  <script>
+'use strict';
+window.Cherep = window.Cherep || {};
 /* ===== 82_arsenal.js ===== */
 /* ============================================================
    Arsenal — экран выбора оружия: 3D-витрина (тот же WebGL-контекст, без постобработки) + характеристики из таблицы WPN.
@@ -19805,15 +19857,22 @@ const Arsenal = (() => {
     for (const id of ARSENAL[tab]) {
       const w = WPN[id], inf = INFO[id] || ['', '', ''];
       const b = document.createElement('button'); b.type = 'button'; b.className = 'ai'; b.dataset.id = id;
-      b.innerHTML = '<span class="n"></span><span class="c"></span><span class="e">' + t('В РУКАХ') + '</span>';
+      b.innerHTML = '<span class="n"></span><span class="c"></span><span class="e">' + t('В РУКАХ') + '</span><span class="pr"></span>';
       b.firstChild.textContent = t(w.name); b.children[1].textContent = t(inf[0]);
       b.addEventListener('click', () => show(id));
       E.list.appendChild(b);
     }
   }
   function markList() {
-    for (const b of E.list.children) { b.classList.toggle('view', b.dataset.id === viewId); b.classList.toggle('eq', b.dataset.id === eq()); }
-    const on = viewId === eq(); E.pick.textContent = on ? t('В руках') : t('Взять'); E.pick.disabled = on;
+    for (const b of E.list.children) {
+      const own = Shop.owned(b.dataset.id);
+      b.classList.toggle('view', b.dataset.id === viewId); b.classList.toggle('eq', b.dataset.id === eq()); b.classList.toggle('lock', !own);
+      if (b.children[3]) b.children[3].textContent = own ? '' : Shop.priceLabel(b.dataset.id);
+    }
+    const on = viewId === eq(), have = Shop.owned(viewId);
+    E.pick.textContent = on ? t('В руках') : have ? t('Взять') : t('Купить') + ' · ' + Shop.priceLabel(viewId);
+    E.pick.disabled = on || (!have && !Shop.canBuy(viewId));
+    Shop.paint();
   }
   function fillInfo(id) {
     const w = WPN[id], inf = INFO[id] || ['', '', ''], cmp = WPN[eq()];
@@ -19830,7 +19889,7 @@ const Arsenal = (() => {
     const chips = [[t('Магазин'), w.mag], [t('Перезарядка'), w.rel.toFixed(1) + t(' с')], [t('Огонь'), mode], [t('Пробитие'), '×' + w.pen.toFixed(1)]];
     E.chips.innerHTML = chips.map(c => '<span><small>' + c[0] + '</small>' + c[1] + '</span>').join('');
   }
-  function pick() { if (viewId === eq()) return; UI.setOpt(tab, viewId); UI.refreshProfile(); markList(); fillInfo(viewId); flash = 1.6; }
+  function pick() { if (viewId === eq()) return; if (!Shop.owned(viewId) && !Shop.buy(viewId)) { markList(); return; } UI.setOpt(tab, viewId); UI.refreshProfile(); markList(); fillInfo(viewId); flash = 1.6; }
 
   /* ---------- вращение мышью/пальцем ---------- */
   function bindDrag() {
@@ -21548,7 +21607,7 @@ const Game = (() => {
       applyQualityLive(); Q.apply(resolveQuality());
       const o = G.opts;
       G.teams[0].score = G.teams[1].score = 0;
-      G.teams[0].name = 'СИНИЕ'; G.teams[1].name = 'КРАСНЫЕ';
+      G.teams[0].name = 'ЗСУ'; G.teams[1].name = 'ВС РФ';
       Env.apply(o.tod, o.wx); Env.applyFar();
       await nextFrame();
       // ---- карта ----
@@ -21814,10 +21873,11 @@ const Game = (() => {
     const k = S.kills, d = S.deaths, acc = S.shots ? Math.round(S.hits / S.shots * 100) : 0;
     const xp = k * 10 + S.heads * 4 + Math.round(S.dmg / 50) + (draw ? 0 : win ? 60 : 15);
     UI.addXp(xp);
+    const sc = Shop.earn(k * 25 + S.heads * 10 + Math.round(S.dmg / 20) + (draw ? 20 : win ? 250 : 60));
     UI.showEnd({
       win: r.win, title: r.title, sub: r.sub, xpGain: xp,
       stats: [[t('Убийства'), k], [t('Смерти'), d], [t('У/С'), d ? (k / d).toFixed(2) : k.toFixed(2)], [t('Точность'), acc + '%'], [t('Попадания в голову'), S.heads],
-        [t('Урон врагу'), Math.round(S.dmg)], [t('Очки'), me ? Math.round(me.score) : 0], [t('Время боя'), HUD.mmss(G.matchT)]]
+        [t('Урон врагу'), Math.round(S.dmg)], [t('Очки'), me ? Math.round(me.score) : 0], [t('Время боя'), HUD.mmss(G.matchT)], ['СКАУТЫ', '+' + sc]]
     });
     if (!draw) bus.emit('matchEnd', win);                             // ничья: проигрышный джингл не звучит
   }
@@ -22127,6 +22187,8 @@ if (document.readyState === 'loading') document.addEventListener('DOMContentLoad
 #skNetCard .skNetSetting{display:grid;gap:5px;margin:9px 0}
 #skNetCard .skNetSetting label{font-size:11px;letter-spacing:.12em;color:#c8b98e;font-weight:800}
 #skNetCard .skNetSetting select{width:100%;padding:11px;background:#080b09;color:#fff;border:1px solid #596052;font-size:14px}
+#skNetTeam{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#skNetTeam button.on{background:#c99c3c;color:#181207;border-color:#e2c67e}
 #skNetActions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 #skNetStatus{margin:12px 0;padding:10px;background:#080b09;border-left:3px solid #c99c3c;font-size:13px;white-space:pre-wrap}
 #skNetPlayers{font-size:13px;color:#d5d4c8;line-height:1.6}
@@ -22146,12 +22208,13 @@ if (document.readyState === 'loading') document.addEventListener('DOMContentLoad
    <button id="skNetJoin" type="button">ПОДКЛЮЧИТЬСЯ</button>
   </div>
   <input id="skNetCode" inputmode="numeric" maxlength="5" placeholder="КОД КОМНАТЫ" aria-label="Код комнаты">
+  <div class="skNetSetting"><label>СТОРОНА</label><div id="skNetTeam"><button type="button" data-t="0">ЗСУ</button><button type="button" data-t="1">ВС РФ</button></div></div>
   <div class="skNetSetting"><label for="skNetSpawn">ТОЧКА ПОЯВЛЕНИЯ</label><select id="skNetSpawn"><option value="0">1 · НАЧАЛО КАРТЫ</option><option value="1">2 · БЛИЖЕ К СЕРЕДИНЕ</option><option value="2">3 · СЕРЕДИНА КАРТЫ</option></select></div>
-  <div class="skNetSetting"><label for="skNetBots">БОТЫ В МАТЧЕ (ВСЕГО)</label><select id="skNetBots"><option value="0">0 ботов</option><option value="2">2 бота</option><option value="4">4 бота</option><option value="6">6 ботов</option><option value="8" selected>8 ботов</option><option value="10">10 ботов</option><option value="12">12 ботов</option><option value="16">16 ботов</option><option value="20">20 ботов</option><option value="24">24 бота</option><option value="32">32 бота</option></select></div>
+  <div class="skNetSetting"><label for="skNetBots">БОТЫ В МАТЧЕ (ВСЕГО)</label><select id="skNetBots"><option value="auto8" selected>АВТО: добить ботами до 8 бойцов</option><option value="auto12">АВТО: добить ботами до 12 бойцов</option><option value="0">0 ботов</option><option value="2">2 бота</option><option value="4">4 бота</option><option value="6">6 ботов</option><option value="8">8 ботов</option><option value="10">10 ботов</option><option value="12">12 ботов</option><option value="16">16 ботов</option><option value="20">20 ботов</option><option value="24">24 бота</option><option value="32">32 бота</option></select></div>
   <div id="skNetStatus">Не подключено</div>
   <div id="skNetPlayers"></div>
   <button id="skNetStart" class="primary" type="button" disabled>НАЧАТЬ МАТЧ</button>
-  <p id="skNetNote">Можно выбрать точку появления и количество ботов. Патроны бесконечные. Сетевой режим пока экспериментальный: боты и игровые события могут отображаться по-разному у игроков, поскольку отдельного игрового сервера нет.</p>
+  <p id="skNetNote">Выбери сторону (ЗСУ или ВС РФ), точку появления и количество ботов: если игроков мало, ботов добавит игра. Патроны бесконечные. Сетевой режим пока экспериментальный: боты и игровые события могут отображаться по-разному у игроков, поскольку отдельного игрового сервера нет.</p>
  </div>
 </div>
 <script>
@@ -22163,11 +22226,20 @@ const MAX_PLAYERS=12;
 const panel=$('skNetPanel'),status=$('skNetStatus'),playersBox=$('skNetPlayers');
 let sawPlay=false,socket=null,host=false,roomCode='',started=false,seed=0,remoteUnits=new Map(),api=null,localSpawnPick=0,matchStarted=false;
 function say(s){status.textContent=s}
-function open(){panel.classList.add('open');panel.setAttribute('aria-hidden','false')}
+function open(){paintTeam();panel.classList.add('open');panel.setAttribute('aria-hidden','false')}
 function close(){panel.classList.remove('open');panel.setAttribute('aria-hidden','true')}
 $('skNetLauncher').addEventListener('click',open);
 $('skNetClose').addEventListener('click',close);
 $('skNetSpawn').addEventListener('change',()=>{localSpawnPick=Number($('skNetSpawn').value)||0;});
+function paintTeam(){const a=getApi();if(!a)return;const t=a.G.opts.team|0;document.querySelectorAll('#skNetTeam button').forEach(b=>b.classList.toggle('on',Number(b.dataset.t)===t))}
+document.querySelectorAll('#skNetTeam button').forEach(b=>b.addEventListener('click',()=>{
+ const a=getApi();if(!a)return;if(started){say('Сторону можно менять только до начала матча.');return}
+ const v=Number(b.dataset.t)|0,mb=document.querySelectorAll('#oTeam button')[v];
+ if(mb)mb.click();else{a.UI.setOpt('team',v);a.UI.refreshProfile()}
+ paintTeam();say('Сторона: '+(v?'ВС РФ':'ЗСУ'));
+}));
+function botCount(){const v=String($('skNetBots').value),n=lastRoster.length||1;
+ if(v==='auto8')return Math.max(0,8-n);if(v==='auto12')return Math.max(0,12-n);return Number(v)||0}
 function getApi(){api=window.__cherep3;return api&&api.G&&api.Units?api:null}
 function loadSocketIO(){return new Promise((resolve,reject)=>{
  if(window.io)return resolve();
@@ -22319,7 +22391,7 @@ $('skNetHost').addEventListener('click',async()=>{
  try{
   say('Подключаемся к серверу…');if(!getApi())throw new Error('Игра ещё загружается');
   await connectServer();host=true;started=false;matchStarted=false;
-  const res=await emitAck('room:create',{name:(api.UI?.prof?.nick||'Игрок').slice(0,14)});
+  const res=await emitAck('room:create',{name:(api.UI?.prof?.nick||'Игрок').slice(0,14),team:api.G.opts.team|0});
   roomCode=String(res.code);$('skNetCode').value=roomCode;
   say('Комната создана. Отправь другу код: '+roomCode);renderRoster(res.players||[{name:'Вы'}]);
  }catch(e){host=false;roomCode='';$('skNetHost').disabled=false;say('Не получилось создать комнату: '+e.message)}
@@ -22332,7 +22404,7 @@ $('skNetJoin').addEventListener('click',async()=>{
  try{
   say('Подключаемся к серверу…');if(!getApi())throw new Error('Игра ещё загружается');
   await connectServer();host=false;started=false;matchStarted=false;
-  const res=await emitAck('room:join',{code,name:(api.UI?.prof?.nick||'Игрок').slice(0,14)});
+  const res=await emitAck('room:join',{code,name:(api.UI?.prof?.nick||'Игрок').slice(0,14),team:api.G.opts.team|0});
   roomCode=String(res.code||code);say('Подключено к комнате '+roomCode);renderRoster(res.players||[]);
  }catch(e){roomCode='';$('skNetJoin').disabled=false;say('Не удалось подключиться: '+e.message)}
 });
@@ -22340,7 +22412,7 @@ $('skNetStart').addEventListener('click',async()=>{
  if(!host||!roomCode||started)return;
  const a=getApi();if(!a){say('Игра ещё загружается');return}
  const s=(Math.random()*1e9)|0;
- const opts=Object.assign({},a.G.opts,{netBots:Number($('skNetBots').value)||0,infiniteAmmo:true});
+ const opts=Object.assign({},a.G.opts,{netBots:botCount(),infiniteAmmo:true});
  try{say('Запускаем матч для комнаты…');await emitAck('match:start',{seed:s,opts});}
  catch(e){say('Не удалось начать матч: '+e.message)}
 });
@@ -22352,7 +22424,7 @@ disconnect.addEventListener('click',()=>{
 });
 $('skNetCard').appendChild(disconnect);
 setInterval(heartbeat,66);
-setInterval(()=>{const a=getApi();const st=a&&a.G&&a.G.state;const inMatch=st==='play';
+setInterval(()=>{const a=getApi();const st=a&&a.G&&a.G.state;paintTeam();const inMatch=st==='play';
  $('skNetLauncher').hidden=inMatch||st==='loading';
  if(inMatch)sawPlay=true;
  else if(sawPlay&&st==='menu'){sawPlay=false;started=false;matchStarted=false;remoteUnits.forEach((u,id)=>dropRemote(id));remoteUnits.clear();if(host&&socket&&socket.connected)socket.emit('match:end');if(roomCode)say('Матч завершён. Хост может начать новый.');if(socket)renderRosterLast()}
