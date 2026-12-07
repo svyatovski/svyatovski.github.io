@@ -1,6 +1,10 @@
 <!DOCTYPE html>
 <html lang="ru">
 <head>
+<script src="skauty_soldier.js"></script>
+<script src="skauty_btr.js"></script>
+<script src="skauty_drone.js"></script>
+<script src="skauty_sam.js"></script>
 <script>window.SKAUTY_INFINITE=true;</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
@@ -6376,6 +6380,24 @@ const Props = (() => {
     return s;
   }
 
+
+  /* ---------- С-350 «Витязь» из GLB: статичный проп, цвета запечены в вершины ---------- */
+  reg('sam350', {
+    tex: 'plain', hp: 0, mat: MT.METAL, cast: true, boxes: [[-3.6, 0, -0.95, 4.0, 2.9, 0.95]],
+    build(g) {
+      const D = window.__SK_S350; if (!D) { B(g, 0, 1.2, 0, 7.6, 2.4, 1.9, C.green); B(g, -1.5, 3.0, 0, 3.2, 1.0, 1.2, C.steelD); return; }
+      const raw = atob(D.b), u8 = new Uint8Array(raw.length); for (let i = 0; i < raw.length; i++) u8[i] = raw.charCodeAt(i);
+      const m = D.m, n = m.n, p = m.parts, buf = u8.buffer;
+      const pos = new Float32Array(buf.slice(p.pos, p.pos + n * 12)), nr = new Int8Array(buf, p.nrm, n * 3), col = new Uint8Array(buf, p.col, n * 3), idx = new Uint16Array(buf.slice(p.idx, p.idx + m.ni * 2));
+      const base = g.count;
+      for (let i = 0; i < n; i++) {
+        g.P.push(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]); g.N.push(nr[i * 3] / 127, nr[i * 3 + 1] / 127, nr[i * 3 + 2] / 127);
+        g.C.push(Math.pow(col[i * 3] / 255, 2.2) * 1.1, Math.pow(col[i * 3 + 1] / 255, 2.2) * 1.1, Math.pow(col[i * 3 + 2] / 255, 2.2) * 1.1); g.U.push(0.5, 0.5);
+      }
+      for (let i = 0; i < idx.length; i++) g.I.push(base + idx[i]);
+      g.count += n;
+    }
+  });
   /* ---------- каталог ---------- */
   // Заборы: сегмент 2.5 м вдоль X
   reg('fenceWood', {
@@ -11749,6 +11771,7 @@ const Soldier = (() => {
   function pack() {
     if (PK !== null) return PK;
     PK = false;
+    if (window.__SK_SOLDIER) return PK;
     try {
       if (typeof Models === 'undefined' || !Models.ready || !Models.assets || !Models.assets.soldier) return PK;
       const a = Models.asset('soldier'); if (!a || !a.prof) return PK;
@@ -11819,6 +11842,57 @@ const Soldier = (() => {
     noiseTex = noiseTexture(); ready = true; pack();
     if (PK && typeof Models !== 'undefined') Models.prefetch('soldier');
   }
+
+  /* ---------- Солдат из GLB (Ukrainian_Soldier): перепривязан к 14 костям игры, одна геометрия + атлас 1024 ---------- */
+  let GLBG = null;
+  function glbGeo() {
+    if (GLBG !== null) return GLBG;
+    GLBG = false;
+    try {
+      const D = window.__SK_SOLDIER; if (!D) return GLBG;
+      const raw = atob(D.b), u8 = new Uint8Array(raw.length); for (let i = 0; i < raw.length; i++) u8[i] = raw.charCodeAt(i);
+      const m = D.m, n = m.n, p = m.parts, buf = u8.buffer, g = new THREE.BufferGeometry();
+      const f32 = (k, c) => new Float32Array(buf.slice(p[k][0], p[k][0] + c * 4));
+      g.setAttribute('position', new THREE.BufferAttribute(f32('pos', n * 3), 3));
+      const nr = new Int8Array(buf, p.nrm[0], n * 3), nf = new Float32Array(n * 3); for (let i = 0; i < nf.length; i++) nf[i] = nr[i] / 127;
+      g.setAttribute('normal', new THREE.BufferAttribute(nf, 3));
+      g.setAttribute('uv', new THREE.BufferAttribute(f32('uv', n * 2), 2));
+      const si = new Uint8Array(buf, p.si[0], n * 4), sw = new Uint8Array(buf, p.sw[0], n * 4), SI = new Uint16Array(n * 4), SW = new Float32Array(n * 4);
+      for (let i = 0; i < n * 4; i++) { SI[i] = si[i]; SW[i] = sw[i] / 255; }
+      g.setAttribute('skinIndex', new THREE.BufferAttribute(SI, 4)); g.setAttribute('skinWeight', new THREE.BufferAttribute(SW, 4));
+      g.setIndex(new THREE.BufferAttribute(new Uint16Array(buf.slice(p.idx[0], p.idx[0] + p.idx[1] * 2)), 1));
+      const img = new Image(), tex = new THREE.Texture(img);
+      tex.flipY = false; tex.encoding = THREE.sRGBEncoding; tex.anisotropy = 1;
+      img.onload = () => { tex.needsUpdate = true; };
+      img.src = URL.createObjectURL(new Blob([new Uint8Array(buf, m.blob_len, m.tex_len)], { type: 'image/jpeg' }));
+      g.userData.tex = tex; GLBG = g; GLBG.tex = tex;
+    } catch (e) { console.warn('Солдат GLB недоступен — запасной:', e && e.message); GLBG = false; }
+    return GLBG;
+  }
+  function makeMatGlb() {
+    const m = new THREE.MeshLambertMaterial({ map: GLBG.tex, skinning: true, side: THREE.DoubleSide });
+    const W = []; for (let i = 0; i < 8; i++) W.push(new THREE.Vector4(0, 0, 0, 0));
+    m.userData.W = W;
+    m.onBeforeCompile = sh => {
+      sh.uniforms.uW = { value: W };
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vRest;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = transformed;');
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vRest;\nuniform vec4 uW[8];')
+        .replace('#include <color_fragment>', `#include <color_fragment>
+        float stn = 0.0;
+        for (int i = 0; i < 8; i++) {
+          float rr = uW[i].w;
+          float dd = distance(vRest, uW[i].xyz);
+          stn = max(stn, smoothstep(rr, rr * 0.35, dd) * step(0.001, rr));
+        }`)
+        .replace('#include <map_fragment>', '#include <map_fragment>\n#ifdef USE_MAP\n#endif');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.17, 0.006, 0.006), stn * 0.9);');
+    };
+    m.customProgramCacheKey = () => 'soldier-glb-v1';
+    return m;
+  }
   function makeRig() {
     const root = new THREE.Group(); root.name = 'soldier';
     const bones = [], pk = pack();
@@ -11833,8 +11907,8 @@ const Soldier = (() => {
       W = []; for (let i = 0; i < 8; i++) W.push(new THREE.Vector4(0, 0, 0, 0));
       U = { uW: { value: W }, uTeam: { value: new THREE.Color() }, uB1: { value: new THREE.Color() }, uB2: { value: new THREE.Color() }, uBS: { value: 0 }, uTint: { value: new THREE.Color(1, 1, 1) } };
       mat = makeMatPack(0, U); matV = makeMatPack(1, U);
-    } else { mat = makeMat(); W = mat.userData.W; }
-    const mesh = new THREE.SkinnedMesh(pk ? pk.geo[0] : geoFor(0, 0, 0), mat);
+    } else { mat = glbGeo() ? makeMatGlb() : makeMat(); W = mat.userData.W; }
+    const mesh = new THREE.SkinnedMesh(pk ? pk.geo[0] : (glbGeo() || geoFor(0, 0, 0)), mat);
     mesh.frustumCulled = false; mesh.castShadow = true; mesh.name = 'soldierMesh';
     root.add(mesh);
     // Доп. кости из профиля модели обязаны остаться в скелете: скин индексирует их (14..22).
@@ -11858,7 +11932,7 @@ const Soldier = (() => {
     const rig = pool.pop() || makeRig();
     const ci = ((variant | 0) % 3 + 3) % 3;
     rig.team = team; rig.ci = ci; rig.br = br | 0;
-    if (PK) { setLook(rig); rig.lod = -1; setLod(rig, 0); } else rig.mesh.geometry = geoFor(team, ci, br);
+    if (PK) { setLook(rig); rig.lod = -1; setLod(rig, 0); } else if (GLBG) { rig.mesh.geometry = GLBG; const T = TINT[ci], k = team ? [1.0, 0.8, 0.68] : [1, 1, 1]; rig.mat.color.setRGB(T[0] * k[0], T[1] * k[1], T[2] * k[2]); } else rig.mesh.geometry = geoFor(team, ci, br);
     resetRig(rig);
     scene.add(rig.root); rig.root.visible = true; rig.inUse = true; live.push(rig);
     return rig;
@@ -16595,7 +16669,69 @@ const VehicleModels = (() => {
     };
   }
   const geoCache = {};
+
+  /* ---------- БТР-82АТ из GLB: геометрия частями (корпус / колёса / башня / орудие), атлас, крутятся колёса ---------- */
+  let BTR = null;
+  function btrData() {
+    if (BTR !== null) return BTR;
+    BTR = false;
+    try {
+      const D = window.__SK_BTR; if (!D) return BTR;
+      const raw = atob(D.b), u8 = new Uint8Array(raw.length); for (let i = 0; i < raw.length; i++) u8[i] = raw.charCodeAt(i);
+      const m = D.m, buf = u8.buffer, parts = [];
+      for (const p of m.parts) {
+        const g = new THREE.BufferGeometry(), n = p.n;
+        g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(buf.slice(p.pos, p.pos + n * 12)), 3));
+        const nr = new Int8Array(buf, p.nrm, n * 3), nf = new Float32Array(n * 3); for (let i = 0; i < nf.length; i++) nf[i] = nr[i] / 127;
+        g.setAttribute('normal', new THREE.BufferAttribute(nf, 3));
+        g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(buf.slice(p.uv, p.uv + n * 8)), 2));
+        g.setIndex(new THREE.BufferAttribute(new Uint16Array(buf.slice(p.idx, p.idx + p.ni * 2)), 1));
+        parts.push({ meta: p, geo: g });
+      }
+      const img = new Image(), tex = new THREE.Texture(img);
+      tex.flipY = false; tex.encoding = THREE.sRGBEncoding; tex.anisotropy = 1;
+      img.onload = () => { tex.needsUpdate = true; };
+      img.src = URL.createObjectURL(new Blob([new Uint8Array(buf, m.blob_len, m.tex_len)], { type: 'image/jpeg' }));
+      tex.dispose = function () {};                       // общий атлас живёт всё время игры
+      BTR = { parts, tex, m };
+    } catch (e) { console.warn('БТР GLB недоступен — запасная БМП:', e && e.message); BTR = false; }
+    return BTR;
+  }
+  function bmpBtr(team) {
+    const C = btrData(), M = bmpMats(), m = C.m;
+    const root = new THREE.Group(); root.name = 'bmp';
+    const mkMat = () => new THREE.MeshLambertMaterial({ map: C.tex, side: THREE.DoubleSide });
+    M.hull = mkMat(); M.turret = mkMat(); M.gun = mkMat();
+    const mk = (p, mat, parent) => { const q = new THREE.Mesh(p.geo, mat); q.castShadow = true; q.receiveShadow = false; q.frustumCulled = false; parent.add(q); return q; };
+    const turret = new THREE.Group(); turret.position.set(m.T[0], m.T[1], m.T[2]); root.add(turret);
+    const gun = new THREE.Group(); gun.position.set(m.G[0], m.G[1], m.G[2]); turret.add(gun);
+    const barrel = new THREE.Group(); gun.add(barrel);
+    const wh = [];
+    for (const p of C.parts) {
+      const g = p.meta.grp;
+      if (g === 'hull') mk(p, M.hull, root);
+      else if (g === 'wheel') { const w = new THREE.Group(); w.position.set(p.meta.piv[0], p.meta.piv[1], p.meta.piv[2]); root.add(w); const q = mk(p, M.hull, w); q.castShadow = false; wh.push(w); }
+      else if (g === 'turret') mk(p, M.turret, turret);
+      else if (g === 'gun') mk(p, M.gun, gun);
+      else if (g === 'barrel') mk(p, M.gun, barrel);
+    }
+    const hull = root.children[0];
+    const dummy = () => { const o = new THREE.Object3D(); root.add(o); return o; };
+    const trackL = dummy(), trackR = dummy(), wheelsL = dummy(), wheelsR = dummy();
+    const pkt = new THREE.Group(); pkt.position.set(-0.46, 0.3, -1.0); turret.add(pkt);
+    const pm = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 0.9), new THREE.MeshLambertMaterial({ color: 0x1d1f21 })); pm.position.z = 0.35; pm.castShadow = false; pm.frustumCulled = false; pkt.add(pm);
+    const muzzle = new THREE.Object3D(); muzzle.position.set(0, 0, -1.62); gun.add(muzzle);
+    const pktMuzzle = new THREE.Object3D(); pktMuzzle.position.set(0, 0, -0.12); pkt.add(pktMuzzle);
+    const sight = new THREE.Object3D(); sight.position.set(0.32, 0.62, -0.45); turret.add(sight);
+    const exhaust = new THREE.Object3D(); exhaust.position.set(-1.0, 1.35, 3.3); root.add(exhaust);
+    const marks = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.05, 0.7), M.marks); marks.position.set(0, 0.76, 0.2); marks.castShadow = false; marks.frustumCulled = false; turret.add(marks);
+    M.marks.color.copy(lin(team === 0 ? 0x3b82ff : 0xff4545));
+    const model = { root, hull, turret, gun, barrel, pkt, trackL, trackR, wheelsL, wheelsR, muzzle, pktMuzzle, sight, exhaust, marks, mats: M, wh, texL: M.trackL.map, texR: M.trackR.map, wtexL: M.wheelL.map, wtexR: M.wheelR.map, burnt: false, team };
+    [M.trackL.map, M.trackR.map, M.wheelL.map, M.wheelR.map].forEach(t => { t.needsUpdate = true; });
+    return model;
+  }
   function bmp(team) {
+    if (btrData()) return bmpBtr(team);
     if (!geoCache.bmp) {
       const wl = [[-2.0, 0.37, 0.33], [-1.22, 0.37, 0.33], [-0.44, 0.37, 0.33], [0.34, 0.37, 0.33], [1.12, 0.37, 0.33], [1.9, 0.37, 0.33]];
       const sp = [[-2.64, 0.45, 0.4], [2.7, 0.43, 0.3]];
@@ -16644,6 +16780,7 @@ const VehicleModels = (() => {
     // u уже в шагах тайла (u/4 в геометрии): сдвиг на путь/(длина тайла) для 0.32*4 = 1.28 м
     m.texL.offset.x = (m.texL.offset.x - dl / per) % 1; m.texR.offset.x = (m.texR.offset.x - dr / per) % 1;
     m.wtexL.offset.x = (m.wtexL.offset.x + dl / 2.1) % 1; m.wtexR.offset.x = (m.wtexR.offset.x + dr / 2.1) % 1;
+    if (m.wh) { const a = (dl + dr) * 0.5 / 0.5; for (let i = 0; i < m.wh.length; i++) m.wh[i].rotation.x -= a; }
   }
   function disposeBmp(m) { for (const k in m.mats) { const t = m.mats[k].map; if (t) t.dispose(); m.mats[k].dispose(); } }
 
@@ -16672,6 +16809,29 @@ const VehicleModels = (() => {
     g.push().box(0.24, 0.004, 0.022, 0x111213, { uv: false }).pop(); g.push().rotY(PI / 2).box(0.24, 0.004, 0.022, 0x111213, { uv: false }).pop();
     return g.build();
   }
+
+  /* ---------- FPV-дрон из GLB (UAV Strike Drone): одна упрощённая геометрия + атлас ---------- */
+  let DRG = null;
+  function droneGlb() {
+    if (DRG !== null) return DRG;
+    DRG = false;
+    try {
+      const D = window.__SK_DRONE; if (!D) return DRG;
+      const raw = atob(D.b), u8 = new Uint8Array(raw.length); for (let i = 0; i < raw.length; i++) u8[i] = raw.charCodeAt(i);
+      const m = D.m, buf = u8.buffer, p = m.parts[0], n = p.n, g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(buf.slice(p.pos, p.pos + n * 12)), 3));
+      const nr = new Int8Array(buf, p.nrm, n * 3), nf = new Float32Array(n * 3); for (let i = 0; i < nf.length; i++) nf[i] = nr[i] / 127;
+      g.setAttribute('normal', new THREE.BufferAttribute(nf, 3));
+      g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(buf.slice(p.uv, p.uv + n * 8)), 2));
+      g.setIndex(new THREE.BufferAttribute(new Uint16Array(buf.slice(p.idx, p.idx + p.ni * 2)), 1));
+      const img = new Image(), tex = new THREE.Texture(img);
+      tex.flipY = false; tex.encoding = THREE.sRGBEncoding; tex.anisotropy = 1;
+      img.onload = () => { tex.needsUpdate = true; };
+      img.src = URL.createObjectURL(new Blob([new Uint8Array(buf, m.blob_len, m.tex_len)], { type: 'image/jpeg' }));
+      DRG = { geo: g, mat: new THREE.MeshLambertMaterial({ map: tex, side: THREE.DoubleSide }) };
+    } catch (e) { console.warn('Дрон GLB недоступен — запасной:', e && e.message); DRG = false; }
+    return DRG;
+  }
   function drone(team) {
     if (!geoCache.drone) {
       geoCache.drone = { body: droneGeo(), prop: propGeo() };
@@ -16680,7 +16840,7 @@ const VehicleModels = (() => {
       geoCache.discMat = new THREE.MeshBasicMaterial({ color: 0x222222, transparent: true, opacity: 0.0, depthWrite: false, side: THREE.DoubleSide });
     }
     const root = new THREE.Group(); root.name = 'drone';
-    const body = new THREE.Mesh(geoCache.drone.body, geoCache.droneMat); body.castShadow = false; root.add(body);
+    const G = droneGlb(), body = new THREE.Mesh(G ? G.geo : geoCache.drone.body, G ? G.mat : geoCache.droneMat); body.castShadow = false; body.frustumCulled = false; root.add(body);
     const props = [];
     for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
       const p = new THREE.Mesh(geoCache.drone.prop, geoCache.droneMat); p.position.set(sx * 0.163, 0.034, sz * 0.163); p.frustumCulled = false; root.add(p); props.push(p);
@@ -22221,11 +22381,21 @@ if (document.readyState === 'loading') document.addEventListener('DOMContentLoad
 <script>
 (function(){
 'use strict';
+/* Сеть «СКАУТЫ» v2: стабильный id игрока, seq/epoch/ts, буфер снимков с интерполяцией и экстраполяцией,
+   20 Гц + мгновенная отправка при смене состояния, полный снимок новичку, переподключение, дедупликация,
+   передача хоста (на сервере), заявки на попадания (hit) с серверным учётом здоровья/смертей. */
 const $=id=>document.getElementById(id);
 const SERVER_URL='https://skauty-server-com-1.onrender.com';
-const MAX_PLAYERS=12;
+const MAX_PLAYERS=12,SEND_MS=50,OFFLINE_DROP_MS=35000;
 const panel=$('skNetPanel'),status=$('skNetStatus'),playersBox=$('skNetPlayers');
 let sawPlay=false,socket=null,host=false,roomCode='',started=false,seed=0,remoteUnits=new Map(),api=null,localSpawnPick=0,matchStarted=false;
+let lastRoster=[],ping=0,seq=0,lastSent='',lastSendAt=0,roomName='';
+const stats={sent:0,recv:0,stale:0,hits:0,taken:0};
+// стабильный id игрока (на вкладку) и «эпоха» запуска страницы
+function rid(n){let s='';const a='abcdefghijklmnopqrstuvwxyz0123456789';for(let i=0;i<n;i++)s+=a[(Math.random()*a.length)|0];return s}
+let PID='';try{PID=sessionStorage.getItem('sk_pid')||'';if(!PID){PID='p'+rid(11);sessionStorage.setItem('sk_pid',PID)}}catch(e){PID='p'+rid(11)}
+const EPOCH=rid(8);
+const pendingSnap=new Map();
 function say(s){status.textContent=s}
 function open(){paintTeam();panel.classList.add('open');panel.setAttribute('aria-hidden','false')}
 function close(){panel.classList.remove('open');panel.setAttribute('aria-hidden','true')}
@@ -22242,6 +22412,7 @@ document.querySelectorAll('#skNetTeam button').forEach(b=>b.addEventListener('cl
 function botCount(){const v=String($('skNetBots').value),n=lastRoster.length||1;
  if(v==='auto8')return Math.max(0,8-n);if(v==='auto12')return Math.max(0,12-n);return Number(v)||0}
 function getApi(){api=window.__cherep3;return api&&api.G&&api.Units?api:null}
+function nick(){return String((api&&api.UI&&api.UI.prof&&api.UI.prof.nick)||'Игрок').slice(0,14)}
 function loadSocketIO(){return new Promise((resolve,reject)=>{
  if(window.io)return resolve();
  const sc=document.createElement('script');sc.src='https://cdn.socket.io/4.8.4/socket.io.min.js';
@@ -22253,7 +22424,7 @@ async function connectServer(){
  await loadSocketIO();
  if(socket&&socket.connected)return socket;
  if(socket){try{socket.disconnect()}catch(e){}}
- socket=window.io(SERVER_URL,{transports:['websocket','polling'],reconnection:true,timeout:60000});
+ socket=window.io(SERVER_URL,{transports:['websocket','polling'],reconnection:true,reconnectionDelay:500,reconnectionDelayMax:4000,timeout:60000});
  await new Promise((resolve,reject)=>{
   const timer=setTimeout(()=>reject(new Error('Сервер долго не отвечает. Попробуй ещё раз.')),70000);
   socket.once('connect',()=>{clearTimeout(timer);resolve()});
@@ -22261,19 +22432,37 @@ async function connectServer(){
  });
  bindSocketEvents();return socket;
 }
+function applyRoom(res){
+ host=res.host===PID;renderRoster(res.players||[]);
+ if(Array.isArray(res.snapshot))res.snapshot.forEach(d=>{if(d&&d.id)pendingSnap.set(d.id,d)});
+}
 function bindSocketEvents(){
  if(!socket||socket.__skBound)return;socket.__skBound=true;
+ // переподключение: сокет получил новый id — заходим в ту же комнату под тем же pid, место сохранено на сервере
+ socket.on('connect',()=>{
+  if(!roomCode)return;
+  say('Связь восстановлена, возвращаемся в комнату…');
+  socket.emit('room:join',{code:roomCode,pid:PID,name:nick(),team:api?api.G.opts.team|0:0},res=>{
+   if(res&&res.ok){applyRoom(res);say('Вы снова в комнате '+roomCode)}else{say('Не удалось вернуться: '+((res&&res.error)||'комната закрыта'));roomCode='';$('skNetHost').disabled=false;$('skNetJoin').disabled=false}
+  });
+ });
  socket.on('room:roster',data=>{const list=Array.isArray(data)?data:(data&&data.players)||[];
-  if(data&&!Array.isArray(data)&&data.host&&socket.id){const h=data.host===socket.id;if(h!==host){host=h;}}
+  if(data&&!Array.isArray(data)&&data.host){host=data.host===PID}
   renderRoster(list);
   const ids=new Set(list.map(x=>x&&x.id).filter(Boolean));
   if(ids.size)remoteUnits.forEach((u,id)=>{if(!ids.has(id))dropRemote(id)});});
- socket.on('player:left',data=>{const id=data&&(data.id||data);if(id)dropRemote(id)});
+ socket.on('player:left',data=>{const id=data&&(data.id||data);if(id){dropRemote(id);pendingSnap.delete(id)}});
+ socket.on('player:offline',data=>{const u=data&&remoteUnits.get(data.id);if(u)u.__skOffline=performance.now()});
  socket.on('match:start',data=>{if(!data)return;beginMatch(data.seed,data.opts,false)});
- socket.on('player:state',data=>{if(!data)return;const id=data.id||data.sid||data.from;if(id&&id!==socket.id)receiveState(id,data)});
+ socket.on('player:state',data=>{if(!data)return;const id=data.id;if(id&&id!==PID)receiveState(id,data)});
+ socket.on('player:hp',data=>{const u=data&&remoteUnits.get(data.id);if(u&&Number.isFinite(data.hp)&&u.alive)u.hp=Math.max(1,data.hp)});
+ socket.on('player:died',data=>{if(!data)return;if(data.id===PID)return; const u=remoteUnits.get(data.id);if(u&&u.alive){u.hp=0;try{u.die({type:'bullet',att:remoteUnits.get(data.by)||(data.by===PID&&api&&api.G.player)||null})}catch(e){u.alive=false}}});
+ socket.on('player:respawn',data=>{const u=data&&remoteUnits.get(data.id);if(u){u.__buf=[];u.__skRespawn=true}});
+ socket.on('hit:take',takeHit);
+ socket.on('room:kicked',data=>{say((data&&data.reason)||'Вы вошли с другого устройства');roomCode='';started=false;matchStarted=false;$('skNetHost').disabled=false;$('skNetJoin').disabled=false});
  socket.on('room:error',data=>say((data&&data.message)||'Ошибка комнаты'));
- socket.on('disconnect',reason=>{if(roomCode)say('Связь с сервером потеряна: '+reason)});
- socket.on('connect_error',e=>say('Ошибка связи: '+(e.message||e)));
+ socket.on('disconnect',reason=>{if(roomCode)say('Связь потеряна ('+reason+'). Пробуем восстановить…')});
+ socket.on('connect_error',e=>{if(roomCode)say('Ошибка связи: '+(e.message||e))});
 }
 function emitAck(event,payload){return new Promise((resolve,reject)=>{
  if(!socket||!socket.connected)return reject(new Error('Нет соединения с сервером'));
@@ -22283,15 +22472,39 @@ function emitAck(event,payload){return new Promise((resolve,reject)=>{
   resolve(res);
  });
  })}
-let lastRoster=[];function renderRosterLast(){renderRoster(lastRoster)}
+function renderRosterLast(){renderRoster(lastRoster)}
 function renderRoster(list){
  lastRoster=list;const count=list.length||1;
  $('skNetBots').disabled=!host;
- playersBox.textContent='В комнате: '+count+'/'+MAX_PLAYERS+(host?' · ВЫ ХОСТ':' · ВЫ ГОСТЬ')+
-  (list.length?'\n'+list.map((x,i)=>(i+1)+'. '+String(x.name||'Игрок')).join('\n'):'\nОжидание игроков…');
+ playersBox.textContent='В комнате: '+count+'/'+MAX_PLAYERS+(host?' · ВЫ ХОСТ':' · ВЫ ГОСТЬ')+(ping?' · пинг '+ping+' мс':'')+
+  (list.length?'\n'+list.map((x,i)=>(i+1)+'. '+String(x.name||'Игрок')+(x.id===PID?' (вы)':'')+(x.offline?' — нет связи':'')).join('\n'):'\nОжидание игроков…');
  $('skNetStart').disabled=!host||count<2||started;
 }
 function dropRemote(id){const u=remoteUnits.get(id);if(u&&api){try{api.Units.remove(u)}catch(e){}}remoteUnits.delete(id)}
+/* ---------- буфер снимков и интерполяция ---------- */
+function pushSnap(u,d,now){
+ const b=u.__buf||(u.__buf=[]);
+ const ts=Number.isFinite(d.ts)?d.ts:now;
+ const diff=now-ts;
+ if(u.__off===undefined){u.__off=diff;u.__jit=10}
+ else{const dv=Math.abs(diff-u.__off);u.__jit+=(dv-u.__jit)*.1;if(diff<u.__off)u.__off=diff;else u.__off+=(diff-u.__off)*.003}
+ b.push({s:ts,x:+d.x||0,y:+d.y||0,z:+d.z||0,yaw:+d.yaw||0,pitch:+d.pitch||0,vx:+d.vx||0,vy:+d.vy||0,vz:+d.vz||0});
+ while(b.length>40)b.shift();
+}
+function lerpAng(a,b,k){let d=b-a;d=Math.atan2(Math.sin(d),Math.cos(d));return a+d*k}
+function sampleRemote(u,now){
+ const b=u.__buf;if(!b||!b.length)return null;
+ const delay=Math.max(90,Math.min(320,60+2.5*(u.__jit||10)));
+ const rs=now-(u.__off||0)-delay;
+ if(rs<=b[0].s)return b[0];
+ for(let i=1;i<b.length;i++){
+  if(b[i].s>=rs){const a=b[i-1],c=b[i],k=Math.max(0,Math.min(1,(rs-a.s)/((c.s-a.s)||1)));
+   return {x:a.x+(c.x-a.x)*k,y:a.y+(c.y-a.y)*k,z:a.z+(c.z-a.z)*k,yaw:lerpAng(a.yaw,c.yaw,k),pitch:a.pitch+(c.pitch-a.pitch)*k,vx:c.vx,vy:c.vy,vz:c.vz}}
+ }
+ // пакетов нет дольше задержки (потеря/лаг): экстраполяция до 250 мс по скорости, потом стоим
+ const l=b[b.length-1],t=Math.min(Math.max(0,rs-l.s),250)/1000;
+ return {x:l.x+l.vx*t,y:l.y,z:l.z+l.vz*t,yaw:l.yaw,pitch:l.pitch,vx:t>=.25?0:l.vx,vy:0,vz:t>=.25?0:l.vz};
+}
 function createRemote(id,d){
  if(!api||!api.G||api.G.state!=='play'||!d)return null;
  let u=remoteUnits.get(id);
@@ -22301,34 +22514,37 @@ function createRemote(id,d){
   u=api.Units.create({team:(d.team|0),name:String(d.name||'Игрок').slice(0,14),variant:0,brig:0});
   u.setLoadout('assault','std');
   u.spawn(Number(d.x)||0,Number(d.y)||0,Number(d.z)||0,Number(d.yaw)||0);
-  u.__skNetRemote=true;u.__skNetId=id;u.__skSeen=performance.now();
-  u.__t={x:Number(d.x)||0,y:Number(d.y)||0,z:Number(d.z)||0,yaw:Number(d.yaw)||0,pitch:0};
+  u.__skNetRemote=true;u.__skNetId=id;u.__skSeen=performance.now();u.__skSeq=-1;u.__skEp='';
   u.spawnProt=0;
-  // Удалённый игрок сам не думает: его позицию задаёт пакет. Оружие/стрельба симулируются локально,
-  // поэтому выстрелы видны и слышны, а урон по тебе считается у тебя.
   u.update=function(dt){
    if(this.alive){
-    const t=this.__t;
-    if(t){
-     const k=1-Math.exp(-16*dt),dx=t.x-this.x,dz=t.z-this.z;
-     if(dx*dx+dz*dz>16){this.x=t.x;this.z=t.z}else{this.x+=dx*k;this.z+=dz*k}
-     this.y+=(t.y-this.y)*k;
-     let dy=t.yaw-this.yaw;dy=Math.atan2(Math.sin(dy),Math.cos(dy));this.yaw+=dy*k;
-     this.pitch+=(t.pitch-this.pitch)*k;
+    const s=sampleRemote(this,performance.now());
+    if(s){
+     const dx=s.x-this.x,dz=s.z-this.z;
+     if(dx*dx+dz*dz>36){this.x=s.x;this.z=s.z;this.y=s.y}
+     else{const k=1-Math.exp(-35*dt);this.x+=dx*k;this.z+=dz*k;this.y+=(s.y-this.y)*k}
+     this.yaw=lerpAng(this.yaw,s.yaw,1-Math.exp(-30*dt));this.pitch+=(s.pitch-this.pitch)*(1-Math.exp(-30*dt));
+     this.vx=s.vx;this.vy=s.vy;this.vz=s.vz;
     }
     this.spawnProt=0;
-    const s=this.slots[this.cur];if(s&&s.res<60)s.res=240;
+    const sl=this.slots[this.cur];if(sl&&sl.res<60)sl.res=240;
     api.Weapons.update(this,dt);
    }
    this.syncRig(dt);
   };
-  // Здоровье удалённого игрока авторитетно у него самого: тут только кровь/эффекты без потери hp.
+  // Попадание по сетевому игроку: кровь/эффект у стрелка + заявка на сервер (он считает здоровье и смерть).
   u.hurt=function(dmg,info){
    if(!this.alive||!(dmg>0))return 0;
-   const att=info&&info.att;if(att&&att.team===this.team)return 0;
-   try{if(info&&info.x!==undefined&&this.rig&&info.type!=='blast'&&info.type!=='cannon'){
+   info=info||{};const att=info.att;
+   if(att&&att.team===this.team)return 0;
+   try{if(info.x!==undefined&&this.rig&&info.type!=='blast'&&info.type!=='cannon'){
     api.Gore.hit(info.x,info.y,info.z,info.dx||0,info.dy||0,info.dz||0,Math.max(.45,Math.min(2.2,dmg/34)));
     api.Fx.bloodMist(info.x,info.y,info.z,3,.28)}}catch(e){}
+   if(att&&att===api.G.player&&socket&&socket.connected){
+    stats.hits++;
+    const sl=att.slots&&att.slots[att.cur];
+    socket.emit('hit',{target:this.__skNetId,dmg:Math.min(220,dmg),w:sl?sl.id:'',hs:info.part==='head',type:info.type||'bullet'});
+   }
    return 0;
   };
   remoteUnits.set(id,u);return u;
@@ -22336,23 +22552,25 @@ function createRemote(id,d){
 }
 function receiveState(id,d){
  if(!api||!api.G||api.G.state!=='play'||!d)return;
- const u=remoteUnits.get(id)&&api.G.units.indexOf(remoteUnits.get(id))>=0?remoteUnits.get(id):createRemote(id,d);
+ let u=remoteUnits.get(id);if(u&&api.G.units.indexOf(u)<0){remoteUnits.delete(id);u=null}
+ if(!u)u=createRemote(id,d);
  if(!u)return;
- u.__skSeen=performance.now();
+ // защита от устаревших/повторных пакетов
+ if(d.ep&&d.ep!==u.__skEp){u.__skEp=d.ep;u.__skSeq=-1;u.__buf=[];u.__off=undefined}
+ if(Number.isFinite(d.seq)){if(d.seq<=u.__skSeq){stats.stale++;return}u.__skSeq=d.seq}
+ stats.recv++;
+ const now=performance.now();u.__skSeen=now;u.__skOffline=0;
  const wasAlive=u.alive,nowAlive=d.alive!==false;
  u.team=d.team|0;
  if(d.name)u.name=String(d.name).slice(0,14);
- if(nowAlive&&!wasAlive){ // возрождение после смерти
+ if(nowAlive&&!wasAlive){ // возрождение
   u.setLoadout('assault','std');u.spawnProt=0;
   u.spawn(Number(d.x)||0,Number(d.y)||0,Number(d.z)||0,Number(d.yaw)||0);
-  u.__t={x:Number(d.x)||u.x,y:Number(d.y)||u.y,z:Number(d.z)||u.z,yaw:Number(d.yaw)||0,pitch:0};
-  u.__skWeapon='';
+  u.__buf=[];u.__off=undefined;u.__skWeapon='';
  }
  else if(!nowAlive&&wasAlive){u.hp=0;try{u.die({type:'bullet',att:null})}catch(e){u.alive=false}return}
  if(!nowAlive)return;
- const t=u.__t||(u.__t={x:u.x,y:u.y,z:u.z,yaw:u.yaw,pitch:u.pitch});
- for(const k of ['x','y','z','yaw','pitch'])if(Number.isFinite(d[k]))t[k]=d[k];
- for(const k of ['vx','vy','vz'])if(Number.isFinite(d[k]))u[k]=d[k];
+ pushSnap(u,d,now);
  if(Number.isFinite(d.hp))u.hp=Math.max(1,Math.min(u.hpMax,d.hp));
  const st=d.stance|0;if(st!==u.stance){u.stance=st;u.h=[1.72,1.15,.55][st]||1.72}
  if(Number.isFinite(d.lean))u.lean=d.lean;
@@ -22365,15 +22583,40 @@ function receiveState(id,d){
  }
  u.ctl.aim=!!d.aim;u.ctl.fire=!!d.fire;u.ctl.run=!!d.run;u.sprinting=!!d.run;
 }
+/* ---------- урон по себе: приходит с сервера ---------- */
+function wrapLocal(){
+ const p=api&&api.G&&api.G.player;if(!p||p.__skW)return;p.__skW=true;
+ const orig=p.hurt;p.__skHurt=orig;
+ p.hurt=function(d,info){const att=info&&info.att;if(att&&att.__skNetRemote)return 0;return orig.call(this,d,info)};
+}
+function takeHit(d){
+ const p=api&&api.G&&api.G.player;if(!p||!d||!p.alive)return;
+ wrapLocal();stats.taken++;
+ const att=remoteUnits.get(d.from)||null;
+ try{p.__skHurt.call(p,Number(d.dmg)||0,{att,type:'bullet',part:d.hs?'head':'torso'})}catch(e){}
+ if(p.alive&&Number.isFinite(d.hp)&&d.hp<=0){try{p.__skHurt.call(p,99999,{att,type:'bullet',part:'torso',ff:true})}catch(e){}}
+}
+/* ---------- отправка состояния ---------- */
 const R3=v=>Math.round((Number(v)||0)*1000)/1000;
 function localPacket(){
  if(!api||!api.G||api.G.state!=='play'||!api.G.player)return null;
  const u=api.G.player,w=u.slots&&u.slots[u.cur];
- return {name:(api.UI?.prof?.nick||'Игрок').slice(0,14),team:u.team|0,x:R3(u.x),y:R3(u.y),z:R3(u.z),yaw:R3(u.yaw),pitch:R3(u.pitch),
+ return {name:nick(),team:u.team|0,x:R3(u.x),y:R3(u.y),z:R3(u.z),yaw:R3(u.yaw),pitch:R3(u.pitch),
   vx:R3(u.vx),vy:R3(u.vy),vz:R3(u.vz),hp:Math.round(u.hp),alive:!!u.alive,stance:u.stance|0,lean:R3(u.lean),
-  w:w?w.id:'',aim:!!u.ctl.aim,fire:!!u.ctl.fire,run:!!u.sprinting};
+  w:w?w.id:'',aim:!!u.ctl.aim,fire:!!u.ctl.fire,run:!!u.sprinting,rl:(u.reloadT||0)>0};
 }
-function heartbeat(){if(!socket||!socket.connected||!started)return;const p=localPacket();if(p)socket.volatile.emit('player:state',p)}
+function heartbeat(force){
+ if(!socket||!socket.connected||!started)return;
+ const p=localPacket();if(!p)return;wrapLocal();
+ const key=p.alive+'|'+p.fire+'|'+p.aim+'|'+p.stance+'|'+p.w+'|'+p.rl;
+ const now=performance.now();
+ if(!force&&key===lastSent&&now-lastSendAt<SEND_MS-4)return;
+ lastSent=key;lastSendAt=now;
+ p.seq=++seq;p.ts=Math.round(now);p.ep=EPOCH;
+ stats.sent++;socket.volatile.emit('player:state',p);
+}
+// 20 Гц по таймеру + досрочная отправка при смене состояния (выстрел, смена оружия, стойка, смерть)
+setInterval(()=>heartbeat(false),25);
 function beginMatch(s,o,announce){
  const a=getApi();if(!a){say('Игра ещё загружается. Подожди немного.');return}
  if(matchStarted&&a.G.state==='play')return;
@@ -22382,7 +22625,7 @@ function beginMatch(s,o,announce){
  const opts=Object.assign({},o||a.G.opts,mine,{seed,spawnPick:localSpawnPick,infiniteAmmo:true});
  say('Загрузка общего матча…');
  Promise.resolve(a.start(opts)).then(ok=>{
-  if(ok){started=true;matchStarted=true;sawPlay=true;close();$('skNetLauncher').hidden=true;say('Матч запущен · синхронизация игроков включена')}
+  if(ok){started=true;matchStarted=true;sawPlay=true;seq=0;close();$('skNetLauncher').hidden=true;say('Матч запущен · синхронизация игроков включена')}
   else{started=false;matchStarted=false;say('Не удалось запустить матч. Вернись в меню и попробуй снова.')}
  }).catch(e=>{started=false;matchStarted=false;say('Ошибка запуска: '+e.message)});
 }
@@ -22392,9 +22635,9 @@ $('skNetHost').addEventListener('click',async()=>{
  try{
   say('Подключаемся к серверу…');if(!getApi())throw new Error('Игра ещё загружается');
   await connectServer();host=true;started=false;matchStarted=false;
-  const res=await emitAck('room:create',{name:(api.UI?.prof?.nick||'Игрок').slice(0,14),team:api.G.opts.team|0});
-  roomCode=String(res.code);$('skNetCode').value=roomCode;
-  say('Комната создана. Отправь другу код: '+roomCode);renderRoster(res.players||[{name:'Вы'}]);
+  const res=await emitAck('room:create',{name:nick(),pid:PID,team:api.G.opts.team|0});
+  roomCode=String(res.code);$('skNetCode').value=roomCode;applyRoom(res);
+  say('Комната создана. Отправь другу код: '+roomCode);
  }catch(e){host=false;roomCode='';$('skNetHost').disabled=false;say('Не получилось создать комнату: '+e.message)}
 });
 $('skNetJoin').addEventListener('click',async()=>{
@@ -22405,8 +22648,8 @@ $('skNetJoin').addEventListener('click',async()=>{
  try{
   say('Подключаемся к серверу…');if(!getApi())throw new Error('Игра ещё загружается');
   await connectServer();host=false;started=false;matchStarted=false;
-  const res=await emitAck('room:join',{code,name:(api.UI?.prof?.nick||'Игрок').slice(0,14),team:api.G.opts.team|0});
-  roomCode=String(res.code||code);say('Подключено к комнате '+roomCode);renderRoster(res.players||[]);
+  const res=await emitAck('room:join',{code,pid:PID,name:nick(),team:api.G.opts.team|0});
+  roomCode=String(res.code||code);applyRoom(res);say('Подключено к комнате '+roomCode);
  }catch(e){roomCode='';$('skNetJoin').disabled=false;say('Не удалось подключиться: '+e.message)}
 });
 $('skNetStart').addEventListener('click',async()=>{
@@ -22420,17 +22663,21 @@ $('skNetStart').addEventListener('click',async()=>{
 const disconnect=document.createElement('button');disconnect.type='button';disconnect.textContent='ОТКЛЮЧИТЬСЯ';disconnect.style.cssText='width:100%;margin-top:8px';
 disconnect.addEventListener('click',()=>{
  try{if(socket&&socket.connected)socket.emit('room:leave');if(socket)socket.disconnect()}catch(e){}
- remoteUnits.forEach((u)=>{try{api?.Units.remove(u)}catch(e){}});remoteUnits.clear();socket=null;host=false;started=false;matchStarted=false;roomCode='';
+ remoteUnits.forEach((u)=>{try{api?.Units.remove(u)}catch(e){}});remoteUnits.clear();pendingSnap.clear();socket=null;host=false;started=false;matchStarted=false;roomCode='';
  $('skNetHost').disabled=false;$('skNetJoin').disabled=false;$('skNetStart').disabled=true;say('Отключено');playersBox.textContent='';
 });
 $('skNetCard').appendChild(disconnect);
-setInterval(heartbeat,66);
+// пинг раз в 3 с
+setInterval(()=>{if(!socket||!socket.connected||!roomCode)return;const t0=performance.now();socket.emit('net:ping',t0,()=>{ping=Math.round(performance.now()-t0);if(lastRoster.length)renderRoster(lastRoster)})},3000);
 setInterval(()=>{const a=getApi();const st=a&&a.G&&a.G.state;paintTeam();const inMatch=st==='play';
  $('skNetLauncher').hidden=inMatch||st==='loading';
- if(inMatch)sawPlay=true;
+ if(inMatch){sawPlay=true;wrapLocal()}
  else if(sawPlay&&st==='menu'){sawPlay=false;started=false;matchStarted=false;remoteUnits.forEach((u,id)=>dropRemote(id));remoteUnits.clear();if(host&&socket&&socket.connected)socket.emit('match:end');if(roomCode)say('Матч завершён. Хост может начать новый.');if(socket)renderRosterLast()}
- if(inMatch){const now=performance.now();remoteUnits.forEach((u,id)=>{if(now-(u.__skSeen||now)>8000){dropRemote(id)}})}
+ if(inMatch){const now=performance.now();remoteUnits.forEach((u,id)=>{
+  const lim=u.__skOffline?OFFLINE_DROP_MS:20000;
+  if(now-(u.__skSeen||now)>lim){dropRemote(id)}})}
 },300);
+window.__skNetStats=()=>Object.assign({pid:PID,ping,host,room:roomCode,remotes:remoteUnits.size},stats);
 window.addEventListener('beforeunload',()=>{try{if(socket)socket.disconnect()}catch(e){}});
 })();
 </script>

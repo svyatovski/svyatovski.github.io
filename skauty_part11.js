@@ -1559,6 +1559,17 @@ const MapKit = (() => {
         ctx.put('truck', p[0], p[1], rng.range(-0.35, 0.35), { mask: OC.ROAD | OC.BLD });
       }
 
+      // ЗРК С-350 «Витязь» (модель из GLB) на рулёжке и у баз + дополнительные объекты аэродрома
+      for (const p of [[-60, -96, 1.57], [60, -96, 1.57], [-200, 40, 0.3], [200, -40, 3.3], [-300, -60, 1.2], [300, 70, 4.4]]) {
+        ctx.put('sam350', p[0], p[1], p[2], { mask: OC.ROAD | OC.BLD });
+      }
+      for (let x = -260; x <= 260; x += 40) { ctx.put('lampPost', x, 34, 0, { mask: OC.BLD }); ctx.put('lampPost', x, -34, 3.14, { mask: OC.BLD }); }
+      for (const p of [[-300, 30], [-300, -30], [300, 30], [300, -30], [-250, 60], [250, -60]]) {
+        for (let k = 0; k < 4; k++) ctx.put('hedgehog', p[0] + k * 3.2, p[1], rng.range(0, 3), { mask: OC.ROAD | OC.BLD });
+        for (let k = 0; k < 3; k++) ctx.put('sandbags', p[0] + k * 2.6 - 1, p[1] + 3, 0, { mask: OC.BLD });
+      }
+      for (let i = 0; i < 18; i++) ctx.put(rng.pick(['concBlock', 'jersey', 'barrelRed', 'pallets', 'dumpster']), rng.range(-300, 300), rng.pick([-80, 70, -140, 100]) + rng.range(-8, 8), rng.range(0, 6), { mask: OC.ROAD | OC.BLD });
+
       // Мешки вдоль края перрона
       for (let x = -180; x <= 180; x += 26) {
         ctx.put('sandbags', x, 150, 0, { mask: OC.ROAD | OC.BLD });
