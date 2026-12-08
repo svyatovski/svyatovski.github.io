@@ -1,10 +1,6 @@
 <!DOCTYPE html>
 <html lang="ru">
 <head>
-<script src="skauty_soldier.js"></script>
-<script src="skauty_btr.js"></script>
-<script src="skauty_drone.js"></script>
-<script src="skauty_sam.js"></script>
 <script>window.SKAUTY_INFINITE=true;</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
@@ -182,6 +178,7 @@ body.lefty #vit{left:auto;right:calc(154px + var(--sa-r))}
 .arsPanel{flex:0 0 min(440px,46vw);display:flex;flex-direction:column;gap:9px;padding:calc(14px + var(--sa-t)) calc(18px + var(--sa-r)) calc(14px + var(--sa-b)) 22px;background:linear-gradient(90deg,rgba(7,9,8,0),rgba(7,9,8,.86) 14%,rgba(7,9,8,.95));overflow-y:auto;overflow-x:hidden;touch-action:pan-y;-webkit-overflow-scrolling:touch}
 .arsH{margin:0;font-size:13px;color:var(--acc);letter-spacing:.26em;text-transform:uppercase}
 .arsList{display:grid;grid-template-columns:repeat(2,1fr);gap:6px}
+.arsList.one{grid-template-columns:1fr}
 .ai{position:relative;display:flex;flex-direction:column;gap:1px;padding:7px 10px 6px;background:var(--panel2);border:1px solid var(--line2);text-align:left;min-height:46px}
 .ai .n{font-size:15px;font-weight:700;letter-spacing:.07em;text-transform:uppercase}
 .ai .c{font-size:11px;color:var(--dim);letter-spacing:.06em}
@@ -946,6 +943,26 @@ body.touch #capWidget { top: calc(82px + var(--sa-t)); transform: translateX(-50
 </style>
 </head>
 <body>
+<script>/* данные 3D-моделей: сразу грузится только выбранный персонаж и техника; остальное — по требованию из магазина */
+(function(){
+var W=window,K=W.SKAUTY_INFINITE?'inf_':'',V='?v=5',P={};
+function g(k){try{return localStorage.getItem(k)}catch(e){return null}}
+try{if(sessionStorage.getItem('sk_reload')){sessionStorage.removeItem('sk_reload');W.__CHEREP_SKIP_CUTSCENE=true}}catch(e){}
+var F={glb1:'skauty_soldier.js',glb2:'skauty_fighter.js'},sk=g(K+'sk_char'),list=['skauty_sam.js'];
+if(F[sk])list.push(F[sk]);
+if(g('sk_veh')!=='classic')list.push('skauty_btr.js','skauty_drone.js');
+for(var i=0;i<list.length;i++)document.write('<script src="'+list[i]+V+'"><\/script>');
+W.__skLoad=function(file,ok,fail){
+ if(P[file]){P[file].push([ok,fail]);return}
+ P[file]=[[ok,fail]];
+ var s=document.createElement('script');s.src=file+V;
+ s.onload=function(){var a=P[file];P[file]=null;a.forEach(function(c){c[0]&&c[0]()})};
+ s.onerror=function(){var a=P[file];P[file]=null;a.forEach(function(c){c[1]&&c[1]()})};
+ document.head.appendChild(s);
+};
+})();
+</script>
+
 <script>/* страж ошибок: если что-то сломается (не загрузилась библиотека, ошибка WebGL и т.п.) — внизу экрана появится красная плашка с текстом; нажмите на неё, чтобы скрыть */
 (function () {
   var L = [], box = null;
@@ -1087,6 +1104,8 @@ body.touch #capWidget { top: calc(82px + var(--sa-t)); transform: translateX(-50
         <div class="row"><label for="nick">Позывной</label><div class="ctl"><input id="nick" maxlength="14" placeholder="Позывной" autocomplete="off" spellcheck="false" class="txt"></div></div>
         <div class="row"><label>Сторона</label><div class="ctl seg" id="oTeam"></div></div>
         <div class="row"><label>Бригада</label><div class="ctl seg brig" id="oBrig"></div></div>
+        <div class="row"><label>Техника</label><div class="ctl seg" id="oVehSkin"><button type="button" data-k="sk_veh" data-v="new">БТР / дрон 3D</button><button type="button" data-k="sk_veh" data-v="classic">Классика</button></div></div>
+        <div class="note" id="skinNote" style="margin:-2px 0 6px">Бойца выбирают в магазине, вкладка «Персонажи». Выбор сохраняется и меняет вид бойцов у вас на экране.</div>
         <h2 style="margin-top:14px">Роль</h2>
         <div class="roles" id="roles"></div>
         <div class="row" id="rowPw"><label>Оружие</label><div class="ctl"><button type="button" class="arsBtn" id="bArs"><span class="as" id="arsSum">АК-74М · ПМ</span><span class="ab">МАГАЗИН</span></button></div></div>
@@ -8587,7 +8606,7 @@ const BRIG = [
     { id: 'georgy', name: 'Бригада «Святой Георгий»', tag: 'СВ. ГЕОРГИЙ', col: 0xff8a14, col2: 0x141414, stripes: 5 }
   ]
 ];
-const ARSENAL = { primary: ['ak47', 'ak74m', 'aks74u', 'm4', 'storm', 'fal', 'rpk', 'vss', 'mp5', 'rpg7', 'pkm', 'svd', 'm82', 'mossberg', 'saiga', 'xm1014'], side: ['pm', 'glock', 'deagle'] };
+const ARSENAL = { primary: ['ak47', 'ak74m', 'aks74u', 'm4', 'storm', 'fal', 'rpk', 'vss', 'mp5', 'rpg7', 'pkm', 'svd', 'm82', 'mossberg', 'saiga', 'xm1014'], side: ['pm', 'glock', 'deagle'], skin: ['skin_classic', 'skin_glb1', 'skin_glb2'] };
 const KPAT = [0, -0.3, -0.7, -1, -0.8, -0.3, 0.4, 0.9, 0.8, 0.4];
 
 /** Роли: расходники (g гранаты, d дроны, s ракетный удар, sm дымовые, m мины, f ракеты-осветители, h «Град»). */
@@ -11771,7 +11790,7 @@ const Soldier = (() => {
   function pack() {
     if (PK !== null) return PK;
     PK = false;
-    if (window.__SK_SOLDIER) return PK;
+    if (skinData()) return PK;
     try {
       if (typeof Models === 'undefined' || !Models.ready || !Models.assets || !Models.assets.soldier) return PK;
       const a = Models.asset('soldier'); if (!a || !a.prof) return PK;
@@ -11843,34 +11862,82 @@ const Soldier = (() => {
     if (PK && typeof Models !== 'undefined') Models.prefetch('soldier');
   }
 
-  /* ---------- Солдат из GLB (Ukrainian_Soldier): перепривязан к 14 костям игры, одна геометрия + атлас 1024 ---------- */
-  let GLBG = null;
-  function glbGeo() {
-    if (GLBG !== null) return GLBG;
-    GLBG = false;
-    try {
-      const D = window.__SK_SOLDIER; if (!D) return GLBG;
-      const raw = atob(D.b), u8 = new Uint8Array(raw.length); for (let i = 0; i < raw.length; i++) u8[i] = raw.charCodeAt(i);
-      const m = D.m, n = m.n, p = m.parts, buf = u8.buffer, g = new THREE.BufferGeometry();
-      const f32 = (k, c) => new Float32Array(buf.slice(p[k][0], p[k][0] + c * 4));
-      g.setAttribute('position', new THREE.BufferAttribute(f32('pos', n * 3), 3));
-      const nr = new Int8Array(buf, p.nrm[0], n * 3), nf = new Float32Array(n * 3); for (let i = 0; i < nf.length; i++) nf[i] = nr[i] / 127;
+  /* ---------- Персонажи из GLB («Боец ВСУ 3D», «Штурмовик ОШБР»): перепривязаны к 14 костям игры, 3 уровня детализации, один атлас на модель ---------- */
+  const SKIN_VAR = { glb1: '__SK_SOLDIER', glb2: '__SK_FIGHTER' };       // глобальные переменные файлов данных (грузится только выбранный)
+  const SKIN_FILE = { glb1: 'skauty_soldier.js', glb2: 'skauty_fighter.js' };
+  const skinKey = () => (window.SKAUTY_INFINITE ? 'inf_' : '') + 'sk_char';
+  const skinOwned = id => {
+    try { if (typeof Shop !== 'undefined' && Shop.owned('skin_' + id)) return true; } catch (e) { /* магазин ещё не создан */ }
+    try { const a = JSON.parse(localStorage.getItem('cherep3_' + (window.SKAUTY_INFINITE ? 'inf_' : '') + 'owned') || '[]'); return Array.isArray(a) && a.indexOf('skin_' + id) >= 0; } catch (e) { return false; }
+  };
+  /** Выбранный персонаж: 'classic' | 'glb1' | 'glb2'. Не куплен или неизвестен — классика. */
+  const skinId = () => {
+    let v = 'classic'; try { v = localStorage.getItem(skinKey()) || 'classic'; } catch (e) { /* нет хранилища */ }
+    return SKIN_VAR[v] && skinOwned(v) ? v : 'classic';
+  };
+  const skinData = () => { const k = SKIN_VAR[skinId()]; return k ? (window[k] || null) : null; };
+  /** Распаковка файла данных: геометрии [LOD0, LOD1, LOD2] + текстура. only — какие уровни нужны (витрине хватает нулевого). */
+  function decodeSkin(D, only) {
+    const raw = atob(D.b), u8 = new Uint8Array(raw.length); for (let i = 0; i < raw.length; i++) u8[i] = raw.charCodeAt(i);
+    const m = D.m, buf = u8.buffer, geo = [];
+    for (let li = 0; li < m.lods.length; li++) {
+      if (only && only.indexOf(li) < 0) { geo.push(null); continue; }
+      const L = m.lods[li], n = L.n, g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(buf.slice(L.pos, L.pos + n * 12)), 3));
+      const nr = new Int8Array(buf, L.nrm, n * 3), nf = new Float32Array(n * 3); for (let i = 0; i < nf.length; i++) nf[i] = nr[i] / 127;
       g.setAttribute('normal', new THREE.BufferAttribute(nf, 3));
-      g.setAttribute('uv', new THREE.BufferAttribute(f32('uv', n * 2), 2));
-      const si = new Uint8Array(buf, p.si[0], n * 4), sw = new Uint8Array(buf, p.sw[0], n * 4), SI = new Uint16Array(n * 4), SW = new Float32Array(n * 4);
-      for (let i = 0; i < n * 4; i++) { SI[i] = si[i]; SW[i] = sw[i] / 255; }
+      g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(buf.slice(L.uv, L.uv + n * 8)), 2));
+      const si = new Uint8Array(buf, L.si, n * 4), sw = new Uint8Array(buf, L.sw, n * 4), SI = new Uint16Array(n * 4), SW = new Float32Array(n * 4);
+      for (let i = 0; i < n; i++) {   // веса строго в сумму 1: при рэгдолле кости стоят в мировых координатах, ошибка 0,4% на 200 м даёт «иглы» до метра
+        let sum = 0; for (let k = 0; k < 4; k++) { SI[i * 4 + k] = si[i * 4 + k]; SW[i * 4 + k] = sw[i * 4 + k]; sum += sw[i * 4 + k]; }
+        if (sum > 0) for (let k = 0; k < 4; k++) SW[i * 4 + k] /= sum;
+      }
       g.setAttribute('skinIndex', new THREE.BufferAttribute(SI, 4)); g.setAttribute('skinWeight', new THREE.BufferAttribute(SW, 4));
-      g.setIndex(new THREE.BufferAttribute(new Uint16Array(buf.slice(p.idx[0], p.idx[0] + p.idx[1] * 2)), 1));
-      const img = new Image(), tex = new THREE.Texture(img);
-      tex.flipY = false; tex.encoding = THREE.sRGBEncoding; tex.anisotropy = 1;
-      img.onload = () => { tex.needsUpdate = true; };
-      img.src = URL.createObjectURL(new Blob([new Uint8Array(buf, m.blob_len, m.tex_len)], { type: 'image/jpeg' }));
-      g.userData.tex = tex; GLBG = g; GLBG.tex = tex;
-    } catch (e) { console.warn('Солдат GLB недоступен — запасной:', e && e.message); GLBG = false; }
+      g.setIndex(new THREE.BufferAttribute(new Uint16Array(buf.slice(L.idx, L.idx + L.ni * 2)), 1));
+      geo.push(g);
+    }
+    const img = new Image(), tex = new THREE.Texture(img), url = URL.createObjectURL(new Blob([new Uint8Array(buf, m.blob_len, m.tex_len)], { type: 'image/jpeg' }));
+    tex.flipY = false; tex.encoding = THREE.sRGBEncoding; tex.anisotropy = 1;
+    img.onload = () => { tex.needsUpdate = true; URL.revokeObjectURL(url); };
+    img.src = url;
+    return { geo, tex, tris: m.lods.map(l => l.ni / 3) };
+  }
+  function disposeSkin(S) { if (!S) return; for (const g of S.geo) if (g) g.dispose(); if (S.tex) S.tex.dispose(); }
+  let GLBG = null, GLBID = '';
+  /** Данные выбранного персонажа (геометрии 3 LOD + текстура) или false — тогда играет классический боец. */
+  function glbGeo() {
+    const id = skinId();
+    if (GLBG !== null && GLBID === id) return GLBG;
+    const old = GLBG; GLBG = false; GLBID = id;
+    try { const D = skinData(); if (D) GLBG = decodeSkin(D); } catch (e) { console.warn('Персонаж GLB недоступен — запасной:', e && e.message); GLBG = false; }
+    if (old && old !== GLBG) disposeSkin(old);
     return GLBG;
   }
+  /** Смена GLB-персонажа без перезагрузки (бойцы из пула получат новую модель при следующем появлении). */
+  function reskin() { GLBG = null; return !!glbGeo(); }
+  function setLodGlb(rig, L) {
+    const S = GLBG; if (!S || rig.lodG === L) return;
+    rig.lodG = L; rig.mesh.geometry = S.geo[L] || S.geo[0];
+  }
+  /** Модель для витрины магазина. Активный персонаж — те же буферы, что в игре (без копий); остальные — только LOD0, в кэше одна штука. */
+  const PREV = {};
+  function skinPreview(id, cb) {
+    if (id === skinId() && glbGeo()) { cb(null, { geo: GLBG.geo[0], tex: GLBG.tex, tris: GLBG.tris[0] }); return; }
+    const view = S => ({ geo: S.geo[0], tex: S.tex, tris: S.tris[0] });
+    if (PREV[id]) { cb(null, view(PREV[id])); return; }
+    const done = () => {
+      try {
+        const S = decodeSkin(window[SKIN_VAR[id]], [0]);
+        skinPreviewFree(); S.geo = [S.geo[0]]; PREV[id] = S; cb(null, view(S));
+      } catch (e) { cb(e); }
+    };
+    if (window[SKIN_VAR[id]]) { done(); return; }
+    if (typeof window.__skLoad === 'function') window.__skLoad(SKIN_FILE[id], done, () => cb(new Error('load')));
+    else cb(new Error('no loader'));
+  }
+  function skinPreviewFree() { for (const k in PREV) { disposeSkin(PREV[k]); delete PREV[k]; } }
   function makeMatGlb() {
-    const m = new THREE.MeshLambertMaterial({ map: GLBG.tex, skinning: true, side: THREE.DoubleSide });
+    const m = new THREE.MeshLambertMaterial({ map: glbGeo().tex, skinning: true, side: THREE.DoubleSide });
     const W = []; for (let i = 0; i < 8; i++) W.push(new THREE.Vector4(0, 0, 0, 0));
     m.userData.W = W;
     m.onBeforeCompile = sh => {
@@ -11908,7 +11975,7 @@ const Soldier = (() => {
       U = { uW: { value: W }, uTeam: { value: new THREE.Color() }, uB1: { value: new THREE.Color() }, uB2: { value: new THREE.Color() }, uBS: { value: 0 }, uTint: { value: new THREE.Color(1, 1, 1) } };
       mat = makeMatPack(0, U); matV = makeMatPack(1, U);
     } else { mat = glbGeo() ? makeMatGlb() : makeMat(); W = mat.userData.W; }
-    const mesh = new THREE.SkinnedMesh(pk ? pk.geo[0] : (glbGeo() || geoFor(0, 0, 0)), mat);
+    const mesh = new THREE.SkinnedMesh(pk ? pk.geo[0] : (glbGeo() ? glbGeo().geo[0] : geoFor(0, 0, 0)), mat);
     mesh.frustumCulled = false; mesh.castShadow = true; mesh.name = 'soldierMesh';
     root.add(mesh);
     // Доп. кости из профиля модели обязаны остаться в скелете: скин индексирует их (14..22).
@@ -11932,7 +11999,7 @@ const Soldier = (() => {
     const rig = pool.pop() || makeRig();
     const ci = ((variant | 0) % 3 + 3) % 3;
     rig.team = team; rig.ci = ci; rig.br = br | 0;
-    if (PK) { setLook(rig); rig.lod = -1; setLod(rig, 0); } else if (GLBG) { rig.mesh.geometry = GLBG; const T = TINT[ci], k = team ? [1.0, 0.8, 0.68] : [1, 1, 1]; rig.mat.color.setRGB(T[0] * k[0], T[1] * k[1], T[2] * k[2]); } else rig.mesh.geometry = geoFor(team, ci, br);
+    if (PK) { setLook(rig); rig.lod = -1; setLod(rig, 0); } else if (glbGeo()) { rig.mesh.geometry = GLBG.geo[0]; rig.lodG = 0; if (rig.mat.map !== GLBG.tex) rig.mat.map = GLBG.tex; const T = TINT[ci], k = team ? [1.0, 0.8, 0.68] : [1, 1, 1]; rig.mat.color.setRGB(T[0] * k[0], T[1] * k[1], T[2] * k[2]); } else rig.mesh.geometry = geoFor(team, ci, br);
     resetRig(rig);
     scene.add(rig.root); rig.root.visible = true; rig.inUse = true; live.push(rig);
     return rig;
@@ -12024,7 +12091,7 @@ const Soldier = (() => {
    */
   function animate(rig, dt, c) {
     if (rig.rd) return;
-    if (PK && c.lod !== undefined) setLod(rig, c.lod);
+    if (c.lod !== undefined) { if (PK) setLod(rig, c.lod); else if (GLBG) setLodGlb(rig, c.lod); }
     const a = rig.a, B = rig.bones; a.t += dt;
     rig.root.position.set(c.x, c.y, c.z); rig.root.rotation.set(0, c.yaw, 0);
     const sy = Math.sin(c.yaw), cy = Math.cos(c.yaw);
@@ -12686,6 +12753,7 @@ const Soldier = (() => {
   return {
     BI, NB, PARENT, CAMO, TEAMC, init, acquire, release, setWeapon, animate, kick, flinch, wound, hitTest, muzzle, eye, joint, aimPoint, headPoint,
     ragdoll, hitRagdoll, triggerTrauma, dropWeapon, updateRagdoll, ragdollCenter, ik2, solveArm, poseArmWorld, live, SKIN,
+    skinId, skinKey, reskin, skinPreview, skinPreviewFree,
     /** Множитель цвета текстуры для камуфляжа ci (0..2): рукава вьюмодели красятся так же, как боец. */
     tint: ci => TINT[((ci | 0) % 3 + 3) % 3],
     get count() { return live.length; }
@@ -16676,7 +16744,7 @@ const VehicleModels = (() => {
     if (BTR !== null) return BTR;
     BTR = false;
     try {
-      const D = window.__SK_BTR; if (!D) return BTR;
+      const D = window.__SK_BTR; if (!D || (function () { try { return localStorage.getItem('sk_veh') === 'classic'; } catch (e) { return false; } })()) return BTR;
       const raw = atob(D.b), u8 = new Uint8Array(raw.length); for (let i = 0; i < raw.length; i++) u8[i] = raw.charCodeAt(i);
       const m = D.m, buf = u8.buffer, parts = [];
       for (const p of m.parts) {
@@ -16816,7 +16884,7 @@ const VehicleModels = (() => {
     if (DRG !== null) return DRG;
     DRG = false;
     try {
-      const D = window.__SK_DRONE; if (!D) return DRG;
+      const D = window.__SK_DRONE; if (!D || (function () { try { return localStorage.getItem('sk_veh') === 'classic'; } catch (e) { return false; } })()) return DRG;
       const raw = atob(D.b), u8 = new Uint8Array(raw.length); for (let i = 0; i < raw.length; i++) u8[i] = raw.charCodeAt(i);
       const m = D.m, buf = u8.buffer, p = m.parts[0], n = p.n, g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(buf.slice(p.pos, p.pos + n * 12)), 3));
@@ -19915,6 +19983,14 @@ window.Cherep = window.Cherep || {};
 const Arsenal = (() => {
   const A = { active: false };
   const $ = id => document.getElementById(id);
+  /** Персонажи: id модели, цена в СК (одна и та же валюта магазина), тексты. */
+  const SKINS = {
+    skin_classic: { id: 'classic', glb: false, price: 0, name: 'Классика', sub: 'Основная модель', desc: 'Исходный боец игры: камуфляж «лес», бронежилет, каска и повязка команды. Всегда доступен бесплатно.' },
+    skin_glb1: { id: 'glb1', glb: true, price: 300, name: 'Боец ВСУ 3D', sub: 'Ukrainian Soldier', desc: 'Полевая форма песочного камуфляжа, бронежилет, каска и перчатки. Для дальних бойцов игра сама берёт облегчённую модель.' },
+    skin_glb2: { id: 'glb2', glb: true, price: 350, name: 'Штурмовик ОШБР', sub: 'Assault Brigade Fighter', desc: 'Мультикам, плитоноска с подсумками и магазинами, шлем FAST с наушниками, рация. Для дальних бойцов игра сама берёт облегчённую модель.' }
+  };
+  for (const k in SKINS) Shop.add(k, SKINS[k].price);
+  const CLASSIC_IMG = 'data:image/webp;base64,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';
   /** Класс, калибр, описание. */
   const INFO = {
     ak47: ['Автомат', '7,62×39', 'Легенда. Тяжёлый патрон 7,62×39 бьёт сильнее и лучше пробивает укрытия, но отдача заметно злее, чем у АК-74.'],
@@ -19940,10 +20016,10 @@ const Arsenal = (() => {
     ['Дальность', w => Math.sqrt(clamp(w.f1 / 900, 0, 1)), w => w.f1 + t(' м')],
     ['Мобильность', w => clamp((w.spd - 0.7) / 0.45, 0, 1), w => '×' + w.spd.toFixed(2)]
   ];
-  const TABS = [['primary', 'Основное'], ['side', 'Запасное']];
+  const TABS = [['primary', 'Основное'], ['side', 'Запасное'], ['skin', 'Персонажи']];
   const E = {}, models = {}, prev = { autoClear: true };
   let renderer = null, scene = null, cam = null, holder = null, key = null, rim = null, ring = null, ticks = null, glow = null;
-  let ready = false, tab = 'primary', viewId = '', cur = null, curK = 1;
+  let ready = false, tab = 'primary', viewId = '', cur = null, curK = 1, skinView = null;
   let yaw = 0.35, pitch = 0.14, pitchT = 0.14, yawV = 0, idle = 9, dragging = false, px = 0, py = 0, pop = 1, flash = 0, tt = 0;
   let lastKey = '', dist = 3.4, zoom = 1, zoomT = 1;
   const ptr = new Map();
@@ -19996,14 +20072,42 @@ const Arsenal = (() => {
   function show(id) {
     viewId = id;
     if (cur) holder.remove(cur);
-    cur = modelFor(id); curK = cur ? cur.userData.k : 1;
-    if (cur) holder.add(cur);
+    E.img.style.display = 'none'; E.msg.style.display = 'none';
+    const sk = SKINS[id];
+    E.hint.textContent = t(sk ? (sk.glb ? 'Потяните, чтобы повернуть персонажа' : 'Исходная модель бойца') : 'Потяните, чтобы повернуть оружие');
+    if (sk) { cur = null; curK = 1; showSkin(id); }
+    else { cur = modelFor(id); curK = cur ? cur.userData.k : 1; if (cur) holder.add(cur); }
     pop = 0; flash = 1;
     fillInfo(id); markList();
   }
+  /** Персонаж на витрине: классика — картинка, GLB — 3D-модель (данные подгружаются по требованию). */
+  function showSkin(id) {
+    const sk = SKINS[id];
+    if (!sk.glb) { E.img.style.display = 'block'; return; }
+    if (skinView && skinView.id === id) { cur = skinView.wrap; curK = cur.userData.k; holder.add(cur); return; }
+    E.msg.textContent = t('Загрузка модели…'); E.msg.style.display = 'block';
+    Soldier.skinPreview(sk.id, (err, S) => {
+      if (viewId !== id) return;
+      if (err || !S) { E.msg.textContent = t('Не удалось загрузить модель'); return; }
+      E.msg.style.display = 'none';
+      freeSkinView();
+      const mat = new THREE.MeshLambertMaterial({ map: S.tex, side: THREE.DoubleSide }), mesh = new THREE.Mesh(S.geo, mat);
+      mesh.frustumCulled = false;
+      _box.setFromObject(mesh); const size = _box.getSize(new THREE.Vector3()), c = _box.getCenter(new THREE.Vector3());
+      const wrap = new THREE.Group(); wrap.add(mesh); mesh.position.sub(c);
+      const k = 1.1 / Math.max(size.y, 0.5);
+      wrap.userData.k = k; wrap.userData.r0 = Math.PI; wrap.userData.y0 = -0.5 + size.y * k / 2 + 0.02; wrap.scale.setScalar(k);
+      skinView = { id, wrap, mat }; cur = wrap; curK = k; holder.add(cur); pop = 0; flash = 1;
+    });
+  }
+  function freeSkinView() {
+    if (!skinView) return;
+    if (cur === skinView.wrap) { holder.remove(cur); cur = null; }
+    skinView.mat.dispose(); skinView = null;
+  }
 
   /* ---------- панель ---------- */
-  const eq = () => G.opts[tab];
+  const eq = () => tab === 'skin' ? 'skin_' + Soldier.skinId() : G.opts[tab];
   function buildTabs() {
     E.tabs.innerHTML = '';
     for (const tb of TABS) {
@@ -20014,12 +20118,12 @@ const Arsenal = (() => {
   }
   function markTabs() { for (const b of E.tabs.children) b.classList.toggle('on', b.dataset.t === tab); }
   function fillList() {
-    E.list.innerHTML = '';
+    E.list.innerHTML = ''; E.list.classList.toggle('one', tab === 'skin');
     for (const id of ARSENAL[tab]) {
-      const w = WPN[id], inf = INFO[id] || ['', '', ''];
+      const sk = SKINS[id], w = sk ? null : WPN[id], inf = INFO[id] || ['', '', ''];
       const b = document.createElement('button'); b.type = 'button'; b.className = 'ai'; b.dataset.id = id;
-      b.innerHTML = '<span class="n"></span><span class="c"></span><span class="e">' + t('В РУКАХ') + '</span><span class="pr"></span>';
-      b.firstChild.textContent = t(w.name); b.children[1].textContent = t(inf[0]);
+      b.innerHTML = '<span class="n"></span><span class="c"></span><span class="e">' + t(sk ? 'ВЫБРАН' : 'В РУКАХ') + '</span><span class="pr"></span>';
+      b.firstChild.textContent = t(sk ? sk.name : w.name); b.children[1].textContent = t(sk ? sk.sub : inf[0]);
       b.addEventListener('click', () => show(id));
       E.list.appendChild(b);
     }
@@ -20030,12 +20134,20 @@ const Arsenal = (() => {
       b.classList.toggle('view', b.dataset.id === viewId); b.classList.toggle('eq', b.dataset.id === eq()); b.classList.toggle('lock', !own);
       if (b.children[3]) b.children[3].textContent = own ? '' : Shop.priceLabel(b.dataset.id);
     }
-    const on = viewId === eq(), have = Shop.owned(viewId);
-    E.pick.textContent = on ? t('В руках') : have ? t('Взять') : t('Купить') + ' · ' + Shop.priceLabel(viewId);
+    const on = viewId === eq(), have = Shop.owned(viewId), sk = !!SKINS[viewId];
+    E.pick.textContent = on ? t(sk ? 'Выбран' : 'В руках') : have ? t(sk ? 'Выбрать' : 'Взять') : t('Купить') + ' · ' + Shop.priceLabel(viewId);
     E.pick.disabled = on || (!have && !Shop.canBuy(viewId));
     Shop.paint();
   }
+  function fillSkinInfo(id) {
+    const sk = SKINS[id], own = Shop.owned(id);
+    E.cls.textContent = t('Персонаж'); E.name.textContent = t(sk.name); E.cal.textContent = t(sk.sub); E.desc.textContent = t(sk.desc);
+    E.stats.innerHTML = '';
+    const chips = [[t('Цена'), sk.price <= 0 ? t('Бесплатно') : Shop.priceLabel(id)], [t('Статус'), own ? t('Куплен') : t('Не куплен')], [t('Модель'), sk.glb ? t('3D, 3 уровня детализации') : t('Основная')]];
+    E.chips.innerHTML = chips.map(c => '<span><small>' + c[0] + '</small>' + c[1] + '</span>').join('');
+  }
   function fillInfo(id) {
+    if (SKINS[id]) { fillSkinInfo(id); return; }
     const w = WPN[id], inf = INFO[id] || ['', '', ''], cmp = WPN[eq()];
     E.cls.textContent = t(inf[0]); E.name.textContent = t(w.name); E.cal.textContent = t(inf[1]);
     E.desc.textContent = t(inf[2]);
@@ -20050,7 +20162,25 @@ const Arsenal = (() => {
     const chips = [[t('Магазин'), w.mag], [t('Перезарядка'), w.rel.toFixed(1) + t(' с')], [t('Огонь'), mode], [t('Пробитие'), '×' + w.pen.toFixed(1)]];
     E.chips.innerHTML = chips.map(c => '<span><small>' + c[0] + '</small>' + c[1] + '</span>').join('');
   }
-  function pick() { if (viewId === eq()) return; if (!Shop.owned(viewId) && !Shop.buy(viewId)) { markList(); return; } UI.setOpt(tab, viewId); UI.refreshProfile(); markList(); fillInfo(viewId); flash = 1.6; }
+  /** Купить (если нужно) и выбрать персонажа. Между классикой и 3D-моделью нужна перезагрузка страницы (другой набор данных и скелет). */
+  function pickSkin() {
+    const id = viewId, key = SKINS[id].id;
+    if (id === eq()) return;
+    if (!Shop.owned(id) && !Shop.buy(id)) { markList(); return; }
+    const reload = (Soldier.skinId() === 'classic') !== (key === 'classic');
+    let inRoom = false; try { inRoom = !!(window.__skNetStats && window.__skNetStats().room); } catch (e) { /* сеть не подключена */ }
+    if (reload && inRoom) { try { bus.emit('toast', t('Куплено. Сменить на/с Классики можно вне сетевой комнаты')); } catch (e) { /* нет HUD */ } markList(); fillInfo(id); return; }
+    try { localStorage.setItem(Soldier.skinKey(), key); } catch (e) { /* приватный режим */ }
+    flash = 1.6;
+    if (reload) {
+      E.pick.textContent = t('Применяю…'); E.pick.disabled = true;
+      try { sessionStorage.setItem('sk_reload', '1'); } catch (e) { /* не критично */ }
+      setTimeout(() => location.reload(), 450);
+      return;
+    }
+    Soldier.reskin(); markList(); fillInfo(id);
+  }
+  function pick() { if (SKINS[viewId]) { pickSkin(); return; } if (viewId === eq()) return; if (!Shop.owned(viewId) && !Shop.buy(viewId)) { markList(); return; } UI.setOpt(tab, viewId); UI.refreshProfile(); markList(); fillInfo(viewId); flash = 1.6; }
 
   /* ---------- вращение мышью/пальцем ---------- */
   function bindDrag() {
@@ -20077,6 +20207,12 @@ const Arsenal = (() => {
     E.view = $('arsView'); E.tabs = $('arsTabs'); E.list = $('arsList'); E.stats = $('arsStats'); E.chips = $('arsChips'); E.desc = $('arsDesc');
     E.cls = $('arsClass'); E.name = $('arsName'); E.cal = $('arsCal'); E.pick = $('bArsPick');
     E.pick.addEventListener('click', pick);
+    E.hint = E.view.querySelector('.arsHint');
+    E.img = document.createElement('img'); E.img.src = CLASSIC_IMG; E.img.alt = ''; E.img.draggable = false;
+    E.img.style.cssText = 'position:absolute;left:50%;top:50%;height:min(72%,520px);transform:translate(-50%,-50%);display:none;pointer-events:none;filter:drop-shadow(0 8px 18px rgba(0,0,0,.55))';
+    E.msg = document.createElement('div');
+    E.msg.style.cssText = 'position:absolute;left:0;right:0;top:46%;text-align:center;color:#c9ced0;font-size:14px;letter-spacing:.08em;display:none;pointer-events:none';
+    E.view.appendChild(E.img); E.view.appendChild(E.msg);
     buildTabs(); bindDrag(); ready = true;
   }
 
@@ -20104,6 +20240,7 @@ const Arsenal = (() => {
   }
   function close() {
     A.active = false; document.body.classList.remove('ars-open');
+    freeSkinView(); try { Soldier.skinPreviewFree(); } catch (e) { /* нет модуля */ }
     if (renderer) { renderer.autoClear = prev.autoClear; renderer.setClearColor(0x0b0d10, 1); renderer.clear(); }
   }
 
@@ -20118,9 +20255,9 @@ const Arsenal = (() => {
     pop = Math.min(1, pop + dt * 3.2); const e = 1 - Math.pow(1 - pop, 3), over = 1 + 0.06 * Math.sin(pop * Math.PI);
     flash = Math.max(0, flash - dt * 2.4);
     if (cur) {
-      cur.rotation.set(0, -Math.PI / 2 + yaw, 0); holder.rotation.x = pitch;
+      cur.rotation.set(0, (cur.userData.r0 === undefined ? -Math.PI / 2 : cur.userData.r0) + yaw, 0); holder.rotation.x = pitch;
       cur.scale.setScalar(curK * (0.86 + 0.14 * e) * over);
-      cur.position.y = Math.sin(tt * 1.3) * 0.012;
+      cur.position.y = (cur.userData.y0 || 0) + Math.sin(tt * 1.3) * 0.012;
     }
     ring.rotation.y = -yaw * 0.5 + tt * 0.05;
     key.intensity = 1.7 + flash * 1.4; glow.material.opacity = 0.8 + flash * 0.5;
@@ -22682,5 +22819,23 @@ window.addEventListener('beforeunload',()=>{try{if(socket)socket.disconnect()}ca
 })();
 </script>
 
+<script>
+(function(){
+ function get(k){try{return localStorage.getItem(k)==='classic'?'classic':'new'}catch(e){return 'new'}}
+ function paint(){document.querySelectorAll('#oVehSkin button').forEach(function(b){b.classList.toggle('on',get(b.dataset.k)===b.dataset.v)})}
+ document.querySelectorAll('#oVehSkin button').forEach(function(b){b.addEventListener('click',function(){
+  if(get(b.dataset.k)===b.dataset.v)return;
+  try{localStorage.setItem(b.dataset.k,b.dataset.v)}catch(e){}
+  paint();
+  var note=document.getElementById('skinNote');
+  var inRoom=false;try{inRoom=!!(window.__skNetStats&&window.__skNetStats().room)}catch(e){}
+  if(inRoom){if(note)note.textContent='Сохранено. Вы в сетевой комнате — перезагрузите страницу после игры, чтобы скин применился.';return}
+  if(note)note.textContent='Применяю… страница перезагрузится.';
+  try{sessionStorage.setItem('sk_reload','1')}catch(e){}
+  setTimeout(function(){location.reload()},450);
+ })});
+ paint();
+})();
+</script>
 </body>
 </html>
