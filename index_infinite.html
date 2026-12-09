@@ -1129,6 +1129,7 @@ W.__skLoad=function(file,ok,fail){
     </div>
     <div class="go"><div class="bar">
       <button class="btn" id="bGo" style="flex:2 1 220px">В бой</button>
+      <button class="btn" id="skNetLauncher" type="button" style="flex:1 1 170px">Сетевая игра</button>
       <button class="btn ghost" id="bSet">Настройки</button>
       <button class="btn ghost" id="bHelp">Управление</button>
     </div></div>
@@ -2135,7 +2136,7 @@ const G = {
   opts: {                        // параметры матча (меню)
     mode: 'cap', optsVer: 2, diff: 'normal', size: 8, map: 'gostomel', tod: 'day', wx: 'clear', quality: 'auto',
     win: 50, time: 600, role: 'assault', team: 0, brig: 0, primary: 'ak74m', side: 'pm', fpvSnd: 1,
-    spawnPick: 0, netBots: null, infiniteAmmo: true
+    spawnPick: 0, netBots: null, netBotsT: null, infiniteAmmo: true
   },
   settings: {                    // игровые настройки (меню паузы)
     sens: 1, fov: 66, aa: 0, ssaa: 1, shadows: true, far: 1, mute: false, vol: 0.8, bloom: true, view: 'fp', hand: 1, touchOpacity: 0.55, touchSize: 1, aimAssist: 1
@@ -21830,6 +21831,25 @@ const Game = (() => {
     u.setLoadout(spec.role, spec.pw); AI.attach(u); placeUnit(u);
     return u;
   }
+  /** Сетевая комната: довести число ботов команды t до want (недостающих добавить, лишних убрать). Возвращает итог. */
+  function adjustBots(t, want) {
+    if (G.state !== 'play') return -1;
+    want = Math.max(0, want | 0);
+    const mine = () => G.units.filter(u => u.bot && !u.isPlayer && !u.isCrew && !u.__skNetRemote && u.team === t);
+    let list = mine();
+    while (list.length < want) { makeBot(t, rollBot()); list = mine(); }
+    while (list.length > want) {
+      let k = list.findIndex(u => !u.alive);                             // сначала убираем погибших, потом самого дальнего от игрока
+      if (k < 0) {
+        const me = G.player; let best = -1; k = 0;
+        for (let i = 0; i < list.length; i++) { const d = me ? Math.hypot(list[i].x - me.x, list[i].z - me.z) : 0; if (d > best) { best = d; k = i; } }
+      }
+      const u = list.splice(k, 1)[0];
+      try { AI.detach(u); } catch (e) { /* не критично */ }
+      Units.remove(u);
+    }
+    return list.length;
+  }
   function createPlayer() {
     const o = G.opts, u = Units.create({ team: o.team | 0, isPlayer: true, name: (UI.prof.nick || 'Боец').slice(0, 14), variant: 0, brig: o.brig | 0 });
     u.setLoadout(o.role, o.pw);
@@ -21889,6 +21909,7 @@ const Game = (() => {
     GM.loading = true;
     const demo = !!(over && over.demo);
     try {
+      G.opts.netBots = null; G.opts.netBotsT = null;                  // сетевые настройки ботов не должны «залипать» в обычном бою
       if (over) for (const k in over) if (k in G.opts) G.opts[k] = over[k];
       GM.demo = demo; GM.over = false; GM.stage = 0; GM.adaptK = 1; GM.since = 0; lowT = okT = 0; extraCut = 0;
       // degrade() прошлого матча мог оставить P.want='off' — вернуть авто-режим.
@@ -21929,7 +21950,9 @@ const Game = (() => {
       UI.setLoad(0.93, t('Бойцы')); await nextFrame();
       const pt = demo ? 0 : (o.team | 0);
       if (!demo) createPlayer();
-      if (Number.isFinite(o.netBots) && o.mode !== 'surv') {
+      if (Array.isArray(o.netBotsT) && o.mode !== 'surv') {          // общая комната: боты добивают каждую команду до 15
+        for (let tm = 0; tm < 2; tm++) { const nb = Math.max(0, Math.min(15, o.netBotsT[tm] | 0)); for (let i = 0; i < nb; i++) makeBot(tm, rollBot()); }
+      } else if (Number.isFinite(o.netBots) && o.mode !== 'surv') {
         const totalBots = Math.max(0, Math.min(32, Math.round(o.netBots)));
         for (let i = 0; i < totalBots; i++) makeBot(i % 2 === 0 ? pt : 1 - pt, rollBot());
       } else {
@@ -22393,7 +22416,7 @@ const Game = (() => {
   }
 
   window.__cherep3 = {
-    Buildings, Props, G, GM, Game: GM, start: startMatch, toMenu, pause, resume, stepSim, renderWorld, applyResize,
+    Buildings, Props, G, GM, Game: GM, start: startMatch, adjustBots, toMenu, pause, resume, stepSim, renderWorld, applyResize,
     Maps, Nav, AI, PerceptionSystem, Units, Vehicles, Drone, Fx, Env, Post, Sfx, HUD, UI, Player, Soldier, Gore,
     World, Weapons, RecoilController, Gadgets, Destruct, Pickups, CapturePoint, CaptureSystem, TacticalMap, Cutscene,
     Q, Cover, Viewmodel, BF, MT, Models, WeaponModels, Mat
@@ -22473,7 +22496,6 @@ if (document.readyState === 'loading') document.addEventListener('DOMContentLoad
 
 <style id="skNetStyles">
 #skNetLauncher[hidden]{display:none!important}
-#skNetLauncher{position:fixed;z-index:9990;left:12px;bottom:12px;padding:11px 15px;background:#c99c3c;color:#171207;border:1px solid #f0ce7c;font:800 13px system-ui;letter-spacing:.12em;box-shadow:0 4px 20px #0009}
 #skNetPanel{position:fixed;z-index:9991;inset:0;background:#050806ed;display:none;align-items:center;justify-content:center;padding:16px;font-family:system-ui,sans-serif;color:#eee}
 #skNetPanel.open{display:flex}
 #skNetCard{width:min(520px,100%);max-height:92vh;overflow:auto;background:#111713;border:1px solid #8c7748;padding:18px;box-shadow:0 12px 50px #000}
@@ -22494,13 +22516,18 @@ if (document.readyState === 'loading') document.addEventListener('DOMContentLoad
 #skNetClose{float:right}
 #skNetStart{width:100%;margin-top:10px}
 #skNetNote{font-size:11px!important;color:#92978b!important}
+#skNetPublic{width:100%;margin:4px 0 2px;padding:14px 12px;font-size:16px;letter-spacing:.08em}
+#skNetPubNote{font-size:12px!important;color:#b8b9ad;margin:4px 0 12px!important}
+#skNetPrivH{font-size:11px;letter-spacing:.14em;color:#c8b98e;font-weight:800;margin:6px 0 2px;border-top:1px solid #3a4034;padding-top:10px}
 @media(max-width:420px){#skNetCard{padding:14px}#skNetActions{grid-template-columns:1fr}}
 </style>
-<button id="skNetLauncher" type="button">СЕТЕВАЯ ИГРА</button>
 <div id="skNetPanel" aria-hidden="true">
  <div id="skNetCard">
   <button id="skNetClose" type="button">ЗАКРЫТЬ</button>
   <h2>СКАУТЫ · СЕТЕВАЯ КОМНАТА</h2>
+  <button id="skNetPublic" class="primary" type="button">ОБЩАЯ КОМНАТА · 15 НА 15</button>
+  <p id="skNetPubNote">Вход одной кнопкой: до 30 игроков, по 15 в каждой команде. Если игроков меньше 15, свободные места занимают боты: у каждого игрока они свои и между телефонами не синхронизируются. Когда заходит живой игрок, бот его команды уходит. Бой идёт всегда, после матча нажми «ВСТУПИТЬ В БОЙ».</p>
+  <div id="skNetPrivH">СВОЯ КОМНАТА ПО КОДУ</div>
   <p>Создай комнату и отправь другу пятизначный код. Максимум — 12 игроков.</p>
   <div id="skNetActions">
    <button id="skNetHost" class="primary" type="button">СОЗДАТЬ КОМНАТУ</button>
@@ -22524,7 +22551,8 @@ if (document.readyState === 'loading') document.addEventListener('DOMContentLoad
    передача хоста (на сервере), заявки на попадания (hit) с серверным учётом здоровья/смертей. */
 const $=id=>document.getElementById(id);
 const SERVER_URL='https://skauty-server-com-1.onrender.com';
-const MAX_PLAYERS=12,SEND_MS=50,OFFLINE_DROP_MS=35000;
+const SEND_MS_PRIV=50,SEND_MS_PUB=100,OFFLINE_DROP_MS=35000,PUB_TEAM=15;
+let roomMax=12,pubRoom=false,sendMs=50;
 const panel=$('skNetPanel'),status=$('skNetStatus'),playersBox=$('skNetPlayers');
 let sawPlay=false,socket=null,host=false,roomCode='',started=false,seed=0,remoteUnits=new Map(),api=null,localSpawnPick=0,matchStarted=false;
 let lastRoster=[],ping=0,seq=0,lastSent='',lastSendAt=0,roomName='';
@@ -22541,11 +22569,13 @@ $('skNetLauncher').addEventListener('click',open);
 $('skNetClose').addEventListener('click',close);
 $('skNetSpawn').addEventListener('change',()=>{localSpawnPick=Number($('skNetSpawn').value)||0;});
 function paintTeam(){const a=getApi();if(!a)return;const t=a.G.opts.team|0;document.querySelectorAll('#skNetTeam button').forEach(b=>b.classList.toggle('on',Number(b.dataset.t)===t))}
+function setTeamUI(v){const a=getApi();if(!a)return;const mb=document.querySelectorAll('#oTeam button')[v];
+ if(mb)mb.click();else{a.UI.setOpt('team',v);a.UI.refreshProfile()}
+ paintTeam()}
 document.querySelectorAll('#skNetTeam button').forEach(b=>b.addEventListener('click',()=>{
  const a=getApi();if(!a)return;if(started){say('Сторону можно менять только до начала матча.');return}
- const v=Number(b.dataset.t)|0,mb=document.querySelectorAll('#oTeam button')[v];
- if(mb)mb.click();else{a.UI.setOpt('team',v);a.UI.refreshProfile()}
- paintTeam();say('Сторона: '+(v?'ВС РФ':'ЗСУ'));
+ if(pubRoom&&roomCode){say('В общей комнате сторону назначает сервер (15 на 15).');return}
+ const v=Number(b.dataset.t)|0;setTeamUI(v);say('Сторона: '+(v?'ВС РФ':'ЗСУ'));
 }));
 function botCount(){const v=String($('skNetBots').value),n=lastRoster.length||1;
  if(v==='auto8')return Math.max(0,8-n);if(v==='auto12')return Math.max(0,12-n);return Number(v)||0}
@@ -22570,8 +22600,11 @@ async function connectServer(){
  });
  bindSocketEvents();return socket;
 }
+function applyRoomKind(d){if(!d)return;roomMax=Number(d.max)||12;const was=pubRoom;pubRoom=!!d.pub;sendMs=pubRoom?SEND_MS_PUB:SEND_MS_PRIV;if(was!==pubRoom)paintPublicBtn()}
+function resetRoomKind(){roomMax=12;pubRoom=false;sendMs=SEND_MS_PRIV;$('skNetStart').hidden=false;paintPublicBtn()}
+function paintPublicBtn(){const b=$('skNetPublic');if(b)b.textContent=(roomCode&&pubRoom)?'ВСТУПИТЬ В БОЙ':'ОБЩАЯ КОМНАТА · 15 НА 15'}
 function applyRoom(res){
- host=res.host===PID;renderRoster(res.players||[]);
+ applyRoomKind(res);host=res.host===PID;renderRoster(res.players||[]);
  if(Array.isArray(res.snapshot))res.snapshot.forEach(d=>{if(d&&d.id)pendingSnap.set(d.id,d)});
 }
 function bindSocketEvents(){
@@ -22581,11 +22614,11 @@ function bindSocketEvents(){
   if(!roomCode)return;
   say('Связь восстановлена, возвращаемся в комнату…');
   socket.emit('room:join',{code:roomCode,pid:PID,name:nick(),team:api?api.G.opts.team|0:0},res=>{
-   if(res&&res.ok){applyRoom(res);say('Вы снова в комнате '+roomCode)}else{say('Не удалось вернуться: '+((res&&res.error)||'комната закрыта'));roomCode='';$('skNetHost').disabled=false;$('skNetJoin').disabled=false}
+   if(res&&res.ok){applyRoom(res);say('Вы снова в комнате '+roomCode)}else{say('Не удалось вернуться: '+((res&&res.error)||'комната закрыта'));roomCode='';resetRoomKind();$('skNetHost').disabled=false;$('skNetJoin').disabled=false}
   });
  });
  socket.on('room:roster',data=>{const list=Array.isArray(data)?data:(data&&data.players)||[];
-  if(data&&!Array.isArray(data)&&data.host){host=data.host===PID}
+  if(data&&!Array.isArray(data)){applyRoomKind(data);if(data.host){host=data.host===PID}}
   renderRoster(list);
   const ids=new Set(list.map(x=>x&&x.id).filter(Boolean));
   if(ids.size)remoteUnits.forEach((u,id)=>{if(!ids.has(id))dropRemote(id)});});
@@ -22593,11 +22626,12 @@ function bindSocketEvents(){
  socket.on('player:offline',data=>{const u=data&&remoteUnits.get(data.id);if(u)u.__skOffline=performance.now()});
  socket.on('match:start',data=>{if(!data)return;beginMatch(data.seed,data.opts,false)});
  socket.on('player:state',data=>{if(!data)return;const id=data.id;if(id&&id!==PID)receiveState(id,data)});
+ socket.on('player:states',arr=>{if(!Array.isArray(arr))return;for(let i=0;i<arr.length;i++){const d=arr[i];if(d&&d.id&&d.id!==PID)receiveState(d.id,d)}});
  socket.on('player:hp',data=>{const u=data&&remoteUnits.get(data.id);if(u&&Number.isFinite(data.hp)&&u.alive)u.hp=Math.max(1,data.hp)});
  socket.on('player:died',data=>{if(!data)return;if(data.id===PID)return; const u=remoteUnits.get(data.id);if(u&&u.alive){u.hp=0;try{u.die({type:'bullet',att:remoteUnits.get(data.by)||(data.by===PID&&api&&api.G.player)||null})}catch(e){u.alive=false}}});
  socket.on('player:respawn',data=>{const u=data&&remoteUnits.get(data.id);if(u){u.__buf=[];u.__skRespawn=true}});
  socket.on('hit:take',takeHit);
- socket.on('room:kicked',data=>{say((data&&data.reason)||'Вы вошли с другого устройства');roomCode='';started=false;matchStarted=false;$('skNetHost').disabled=false;$('skNetJoin').disabled=false});
+ socket.on('room:kicked',data=>{say((data&&data.reason)||'Вы вошли с другого устройства');roomCode='';resetRoomKind();started=false;matchStarted=false;$('skNetHost').disabled=false;$('skNetJoin').disabled=false});
  socket.on('room:error',data=>say((data&&data.message)||'Ошибка комнаты'));
  socket.on('disconnect',reason=>{if(roomCode)say('Связь потеряна ('+reason+'). Пробуем восстановить…')});
  socket.on('connect_error',e=>{if(roomCode)say('Ошибка связи: '+(e.message||e))});
@@ -22613,11 +22647,16 @@ function emitAck(event,payload){return new Promise((resolve,reject)=>{
 function renderRosterLast(){renderRoster(lastRoster)}
 function renderRoster(list){
  lastRoster=list;const count=list.length||1;
- $('skNetBots').disabled=!host;
- playersBox.textContent='В комнате: '+count+'/'+MAX_PLAYERS+(host?' · ВЫ ХОСТ':' · ВЫ ГОСТЬ')+(ping?' · пинг '+ping+' мс':'')+
+ $('skNetBots').disabled=!host||pubRoom;
+ const hb=humansByTeam();
+ playersBox.textContent=(pubRoom?'Общая комната '+roomCode+': '+count+'/'+roomMax+' · ЗСУ '+hb[0]+'/'+PUB_TEAM+' · ВС РФ '+hb[1]+'/'+PUB_TEAM:'В комнате: '+count+'/'+roomMax+(host?' · ВЫ ХОСТ':' · ВЫ ГОСТЬ'))+(ping?' · пинг '+ping+' мс':'')+
   (list.length?'\n'+list.map((x,i)=>(i+1)+'. '+String(x.name||'Игрок')+(x.id===PID?' (вы)':'')+(x.offline?' — нет связи':'')).join('\n'):'\nОжидание игроков…');
- $('skNetStart').disabled=!host||count<2||started;
+ $('skNetStart').hidden=pubRoom;$('skNetStart').disabled=pubRoom||!host||count<2||started;
+ syncBots();
 }
+function humansByTeam(){const h=[0,0];lastRoster.forEach(x=>{if(x&&!x.offline)h[(x.team|0)===1?1:0]++});return h}
+/* общая комната: у каждой команды всего 15 бойцов; боты добивают недостающих и уходят, когда заходят люди */
+function syncBots(){if(!pubRoom||!started)return;const a=getApi();if(!a||a.G.state!=='play'||!a.adjustBots)return;const h=humansByTeam();try{a.adjustBots(0,PUB_TEAM-h[0]);a.adjustBots(1,PUB_TEAM-h[1])}catch(e){console.warn('Боты комнаты',e)}}
 function dropRemote(id){const u=remoteUnits.get(id);if(u&&api){try{api.Units.remove(u)}catch(e){}}remoteUnits.delete(id)}
 /* ---------- буфер снимков и интерполяция ---------- */
 function pushSnap(u,d,now){
@@ -22632,7 +22671,7 @@ function pushSnap(u,d,now){
 function lerpAng(a,b,k){let d=b-a;d=Math.atan2(Math.sin(d),Math.cos(d));return a+d*k}
 function sampleRemote(u,now){
  const b=u.__buf;if(!b||!b.length)return null;
- const delay=Math.max(90,Math.min(320,60+2.5*(u.__jit||10)));
+ const delay=Math.max(pubRoom?170:90,Math.min(360,60+2.5*(u.__jit||10)));
  const rs=now-(u.__off||0)-delay;
  if(rs<=b[0].s)return b[0];
  for(let i=1;i<b.length;i++){
@@ -22647,7 +22686,7 @@ function createRemote(id,d){
  if(!api||!api.G||api.G.state!=='play'||!d)return null;
  let u=remoteUnits.get(id);
  if(u){if(api.G.units.indexOf(u)>=0)return u;remoteUnits.delete(id);u=null}
- if(api.G.units.filter(x=>x.__skNetRemote).length>=MAX_PLAYERS-1)return null;
+ if(api.G.units.filter(x=>x.__skNetRemote).length>=roomMax-1)return null;
  try{
   u=api.Units.create({team:(d.team|0),name:String(d.name||'Игрок').slice(0,14),variant:0,brig:0});
   u.setLoadout('assault','std');
@@ -22748,7 +22787,7 @@ function heartbeat(force){
  const p=localPacket();if(!p)return;wrapLocal();
  const key=p.alive+'|'+p.fire+'|'+p.aim+'|'+p.stance+'|'+p.w+'|'+p.rl;
  const now=performance.now();
- if(!force&&key===lastSent&&now-lastSendAt<SEND_MS-4)return;
+ if(!force&&key===lastSent&&now-lastSendAt<sendMs-4)return;
  lastSent=key;lastSendAt=now;
  p.seq=++seq;p.ts=Math.round(now);p.ep=EPOCH;
  stats.sent++;socket.volatile.emit('player:state',p);
@@ -22761,9 +22800,10 @@ function beginMatch(s,o,announce){
  matchStarted=true;started=true;seed=Number(s)||((Math.random()*1e9)|0);
  const mine={team:a.G.opts.team,primary:a.G.opts.primary,side:a.G.opts.side,role:a.G.opts.role};
  const opts=Object.assign({},o||a.G.opts,mine,{seed,spawnPick:localSpawnPick,infiniteAmmo:true});
+ if(pubRoom){const h=humansByTeam();opts.netBots=null;opts.netBotsT=[Math.max(0,PUB_TEAM-h[0]),Math.max(0,PUB_TEAM-h[1])]}
  say('Загрузка общего матча…');
  Promise.resolve(a.start(opts)).then(ok=>{
-  if(ok){started=true;matchStarted=true;sawPlay=true;seq=0;close();$('skNetLauncher').hidden=true;say('Матч запущен · синхронизация игроков включена')}
+  if(ok){started=true;matchStarted=true;sawPlay=true;seq=0;close();$('skNetLauncher').hidden=true;say('Матч запущен · синхронизация игроков включена');syncBots()}
   else{started=false;matchStarted=false;say('Не удалось запустить матч. Вернись в меню и попробуй снова.')}
  }).catch(e=>{started=false;matchStarted=false;say('Ошибка запуска: '+e.message)});
 }
@@ -22790,6 +22830,25 @@ $('skNetJoin').addEventListener('click',async()=>{
   roomCode=String(res.code||code);applyRoom(res);say('Подключено к комнате '+roomCode);
  }catch(e){roomCode='';$('skNetJoin').disabled=false;say('Не удалось подключиться: '+e.message)}
 });
+$('skNetPublic').addEventListener('click',async()=>{
+ if(roomCode&&pubRoom){ // уже в общей комнате: вступаем в идущий бой (после матча или при ожидании)
+  if(started)return;
+  try{say('Вступаем в бой…');await emitAck('match:get',{})}catch(e){say('Не удалось вступить в бой: '+e.message)}
+  return}
+ if(roomCode){say('Сначала отключись от текущей комнаты.');return}
+ $('skNetPublic').disabled=true;
+ try{
+  say('Подключаемся к серверу…');const a=getApi();if(!a)throw new Error('Игра ещё загружается');
+  await connectServer();host=false;started=false;matchStarted=false;
+  const want=a.G.opts.team|0;
+  const res=await emitAck('room:public',{name:nick(),pid:PID,team:want});
+  roomCode=String(res.code);$('skNetCode').value='';
+  if((res.team|0)!==want)setTeamUI(res.team|0);
+  applyRoom(res);paintPublicBtn();
+  say('Общая комната '+roomCode+((res.team|0)!==want?' · твоя команда заполнена, ты в '+(res.team?'ВС РФ':'ЗСУ'):'')+'\nЗагрузка боя…');
+ }catch(e){roomCode='';resetRoomKind();say('Не получилось войти в общую комнату: '+e.message)}
+ $('skNetPublic').disabled=false;
+});
 $('skNetStart').addEventListener('click',async()=>{
  if(!host||!roomCode||started)return;
  const a=getApi();if(!a){say('Игра ещё загружается');return}
@@ -22801,7 +22860,7 @@ $('skNetStart').addEventListener('click',async()=>{
 const disconnect=document.createElement('button');disconnect.type='button';disconnect.textContent='ОТКЛЮЧИТЬСЯ';disconnect.style.cssText='width:100%;margin-top:8px';
 disconnect.addEventListener('click',()=>{
  try{if(socket&&socket.connected)socket.emit('room:leave');if(socket)socket.disconnect()}catch(e){}
- remoteUnits.forEach((u)=>{try{api?.Units.remove(u)}catch(e){}});remoteUnits.clear();pendingSnap.clear();socket=null;host=false;started=false;matchStarted=false;roomCode='';
+ remoteUnits.forEach((u)=>{try{api?.Units.remove(u)}catch(e){}});remoteUnits.clear();pendingSnap.clear();socket=null;host=false;started=false;matchStarted=false;roomCode='';resetRoomKind();
  $('skNetHost').disabled=false;$('skNetJoin').disabled=false;$('skNetStart').disabled=true;say('Отключено');playersBox.textContent='';
 });
 $('skNetCard').appendChild(disconnect);
@@ -22810,12 +22869,12 @@ setInterval(()=>{if(!socket||!socket.connected||!roomCode)return;const t0=perfor
 setInterval(()=>{const a=getApi();const st=a&&a.G&&a.G.state;paintTeam();const inMatch=st==='play';
  $('skNetLauncher').hidden=inMatch||st==='loading';
  if(inMatch){sawPlay=true;wrapLocal()}
- else if(sawPlay&&st==='menu'){sawPlay=false;started=false;matchStarted=false;remoteUnits.forEach((u,id)=>dropRemote(id));remoteUnits.clear();if(host&&socket&&socket.connected)socket.emit('match:end');if(roomCode)say('Матч завершён. Хост может начать новый.');if(socket)renderRosterLast()}
+ else if(sawPlay&&st==='menu'){sawPlay=false;started=false;matchStarted=false;remoteUnits.forEach((u,id)=>dropRemote(id));remoteUnits.clear();if(host&&socket&&socket.connected)socket.emit('match:end');if(roomCode)say(pubRoom?'Матч завершён. Открой «Сетевая игра» и нажми «ВСТУПИТЬ В БОЙ».':'Матч завершён. Хост может начать новый.');if(socket)renderRosterLast()}
  if(inMatch){const now=performance.now();remoteUnits.forEach((u,id)=>{
   const lim=u.__skOffline?OFFLINE_DROP_MS:20000;
   if(now-(u.__skSeen||now)>lim){dropRemote(id)}})}
 },300);
-window.__skNetStats=()=>Object.assign({pid:PID,ping,host,room:roomCode,remotes:remoteUnits.size},stats);
+window.__skNetStats=()=>Object.assign({pid:PID,ping,host,room:roomCode,remotes:remoteUnits.size,pub:pubRoom,max:roomMax},stats);
 window.addEventListener('beforeunload',()=>{try{if(socket)socket.disconnect()}catch(e){}});
 })();
 </script>
