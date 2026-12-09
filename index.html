@@ -1101,6 +1101,7 @@ W.__skLoad=function(file,ok,fail){
       <div class="card">
         <h2>Боец</h2>
         <div class="row"><label for="nick">Позывной</label><div class="ctl"><input id="nick" maxlength="14" placeholder="Позывной" autocomplete="off" spellcheck="false" class="txt"></div></div>
+        <div class="row" id="accRow"><label>Аккаунт</label><div class="ctl"><button type="button" class="btn ghost sm wide" id="accBtn"><span id="accBtnT">Войти / Регистрация</span></button><div class="note" id="accSt" style="margin:4px 0 0"></div></div></div>
         <div class="row"><label>Сторона</label><div class="ctl seg" id="oTeam"></div></div>
         <div class="row"><label>Бригада</label><div class="ctl seg brig" id="oBrig"></div></div>
         <div class="row"><label>Техника</label><div class="ctl seg" id="oVehSkin"><button type="button" data-k="sk_veh" data-v="new">БТР / дрон 3D</button><button type="button" data-k="sk_veh" data-v="classic">Классика</button></div></div>
@@ -22834,6 +22835,299 @@ window.addEventListener('beforeunload',()=>{try{if(socket)socket.disconnect()}ca
   setTimeout(function(){location.reload()},450);
  })});
  paint();
+})();
+</script>
+<style id="skAccCss">
+#skAcc{position:fixed;inset:0;z-index:200;background:rgba(0,0,0,.8);display:flex;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:calc(10px + env(safe-area-inset-top,0px)) 12px calc(10px + env(safe-area-inset-bottom,0px));-webkit-user-select:text;user-select:text;touch-action:pan-y}
+#skAcc .sa-box{width:100%;max-width:420px;margin:auto;position:relative;background:#0d100e;border:1px solid var(--line);padding:14px 16px 14px}
+#skAcc .sa-box::before,#skAcc .sa-box::after{content:"";position:absolute;width:12px;height:12px;border:2px solid var(--acc);pointer-events:none}
+#skAcc .sa-box::before{left:-1px;top:-1px;border-right:0;border-bottom:0}
+#skAcc .sa-box::after{right:-1px;bottom:-1px;border-left:0;border-top:0}
+#skAcc h2{font-size:14px;color:var(--acc);margin:0 0 10px;letter-spacing:.22em}
+#skAcc .seg{margin-bottom:10px}
+#skAcc label.sa-l{display:block;font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--dim);margin:8px 0 3px}
+#skAcc .sa-fields{display:grid;grid-template-columns:1fr;gap:0}
+#skAcc .sa-f{min-width:0}
+#skAcc .sa-note{font-size:13px;line-height:1.35;color:var(--dim);margin:8px 0}
+#skAcc .sa-msg{min-height:18px;font-size:14px;margin:8px 0 2px;color:var(--acc2)}
+#skAcc .sa-msg.err{color:#ff8a7a}
+#skAcc .sa-msg.ok{color:#9fd88a}
+#skAcc .sa-btns{display:flex;flex-direction:column;gap:8px;margin-top:10px}
+#skAcc .sa-who{font-size:20px;letter-spacing:.08em;color:var(--acc2);margin:2px 0 6px;word-break:break-all}
+#skAcc .sa-chk{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--dim);margin:6px 0 0}
+#skAcc .sa-chk input{width:18px;height:18px}
+@media (min-aspect-ratio:3/2) and (max-height:560px){#skAcc .sa-box{max-width:600px;padding:10px 14px 10px}#skAcc h2{margin-bottom:6px}#skAcc .seg{margin-bottom:4px}#skAcc .sa-fields{grid-template-columns:1fr 1fr;column-gap:12px}#skAcc .sa-fields .sa-full{grid-column:1/-1}#skAcc .sa-note{margin:5px 0;font-size:12px}#skAcc .sa-msg{margin:4px 0 0}#skAcc .sa-btns{flex-direction:row;margin-top:6px}#skAcc .sa-btns .btn{flex:1}}
+#skAccToast{position:fixed;left:50%;bottom:calc(18px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:210;max-width:90%;background:rgba(13,16,14,.95);border:1px solid var(--acc);color:var(--txt);padding:9px 14px;font-size:14px;letter-spacing:.04em;pointer-events:none}
+</style>
+<div id="skAcc" class="hidden" role="dialog" aria-modal="true"><div class="sa-box" id="skAccBox"></div></div>
+<div id="skAccToast" class="hidden"></div>
+<script>
+/* ===== Аккаунты: вход по нику и паролю, прогресс хранится на сервере (MongoDB). ===== */
+(function () {
+  'use strict';
+  var API = window.SKAUTY_API || 'https://skauty-server-com-1.onrender.com';
+  var LS = 'sk_acc';                       // сессия: {t: токен, n: ник, r: ревизия на сервере, s: что синхронизировано, at: время}
+  var SELK = ['primary', 'side', 'role', 'brig'];
+  var NICK_RE = /^[\p{L}\p{N}_.\-]{3,14}$/u;
+  var DEF_NICKS = ['Боец', 'Fighter', 'Боєць'];
+
+  /* ---------- тексты ---------- */
+  var TX = {
+    ru: { btnIn: 'Войти / Регистрация', guest: 'Прогресс хранится только на этом устройстве', saving: 'Сохраняю…', ok: 'Сохранено на сервере', offline: 'Нет связи с сервером — повторю позже', loading: 'Загружаю прогресс…', sync: 'Синхронизирую…',
+      title: 'Аккаунт', tabIn: 'Вход', tabReg: 'Регистрация', nick: 'Ник', pass: 'Пароль', pass2: 'Повтори пароль', show: 'Показать пароль', goIn: 'Войти', goReg: 'Создать аккаунт', close: 'Закрыть',
+      noteIn: 'После входа прогресс этого телефона заменится прогрессом аккаунта.', noteReg: 'В аккаунте сохранятся скауты, покупки, ранг, позывной и выбор бойца. Пароль восстановить нельзя — запомни его.',
+      as: 'Вы вошли как', last: 'Последнее сохранение', now: 'Сохранить сейчас', out: 'Выйти из аккаунта', hint: 'Играй с одного устройства за раз: при входе с другого прогресс берётся с сервера.',
+      wake: 'Сервер просыпается, подожди до минуты…', mism: 'Пароли не совпадают', room: 'Сначала выйди из сетевой комнаты', created: 'Аккаунт создан, прогресс сохранён', expired: 'Сессия истекла — войди снова', outFail: 'Не удалось сохранить прогресс. Нажми ещё раз, чтобы выйти без сохранения.', saved: 'Сохранено',
+      bad_nick: 'Ник: 3–14 символов — буквы, цифры, _ . -', bad_pass: 'Пароль: от 6 до 64 символов', nick_taken: 'Этот ник уже занят', bad_creds: 'Неверный ник или пароль', rate: 'Слишком много попыток, подожди немного', off: 'Аккаунты на сервере ещё не включены', db: 'База данных недоступна, попробуй через минуту', net: 'Нет связи с сервером', server: 'Ошибка сервера', auth: 'Сессия истекла — войди снова', bad_req: 'Ошибка запроса' },
+    uk: { btnIn: 'Увійти / Реєстрація', guest: 'Прогрес зберігається лише на цьому пристрої', saving: 'Зберігаю…', ok: 'Збережено на сервері', offline: 'Немає зв’язку із сервером — повторю пізніше', loading: 'Завантажую прогрес…', sync: 'Синхронізую…',
+      title: 'Акаунт', tabIn: 'Вхід', tabReg: 'Реєстрація', nick: 'Нік', pass: 'Пароль', pass2: 'Повтори пароль', show: 'Показати пароль', goIn: 'Увійти', goReg: 'Створити акаунт', close: 'Закрити',
+      noteIn: 'Після входу прогрес цього телефона буде замінено прогресом акаунта.', noteReg: 'В акаунті збережуться скаути, покупки, ранг, позивний і вибір бійця. Пароль відновити неможливо — запам’ятай його.',
+      as: 'Ви увійшли як', last: 'Останнє збереження', now: 'Зберегти зараз', out: 'Вийти з акаунта', hint: 'Грай з одного пристрою за раз: при вході з іншого прогрес береться із сервера.',
+      wake: 'Сервер прокидається, зачекай до хвилини…', mism: 'Паролі не збігаються', room: 'Спочатку вийди з мережевої кімнати', created: 'Акаунт створено, прогрес збережено', expired: 'Сесія закінчилась — увійди знову', outFail: 'Не вдалося зберегти прогрес. Натисни ще раз, щоб вийти без збереження.', saved: 'Збережено',
+      bad_nick: 'Нік: 3–14 символів — літери, цифри, _ . -', bad_pass: 'Пароль: від 6 до 64 символів', nick_taken: 'Цей нік уже зайнятий', bad_creds: 'Невірний нік або пароль', rate: 'Забагато спроб, зачекай трохи', off: 'Акаунти на сервері ще не увімкнено', db: 'База даних недоступна, спробуй за хвилину', net: 'Немає зв’язку із сервером', server: 'Помилка сервера', auth: 'Сесія закінчилась — увійди знову', bad_req: 'Помилка запиту' },
+    en: { btnIn: 'Log in / Sign up', guest: 'Progress is stored on this device only', saving: 'Saving…', ok: 'Saved on the server', offline: 'No connection — will retry later', loading: 'Loading progress…', sync: 'Syncing…',
+      title: 'Account', tabIn: 'Log in', tabReg: 'Sign up', nick: 'Nickname', pass: 'Password', pass2: 'Repeat password', show: 'Show password', goIn: 'Log in', goReg: 'Create account', close: 'Close',
+      noteIn: 'After logging in, this phone’s progress is replaced with the account’s progress.', noteReg: 'The account saves your scouts, purchases, rank, callsign and soldier choice. A password cannot be recovered — remember it.',
+      as: 'Logged in as', last: 'Last saved', now: 'Save now', out: 'Log out', hint: 'Play from one device at a time: logging in elsewhere loads progress from the server.',
+      wake: 'The server is waking up, wait up to a minute…', mism: 'Passwords do not match', room: 'Leave the network room first', created: 'Account created, progress saved', expired: 'Session expired — log in again', outFail: 'Could not save progress. Press again to log out without saving.', saved: 'Saved',
+      bad_nick: 'Nickname: 3–14 characters — letters, digits, _ . -', bad_pass: 'Password: 6 to 64 characters', nick_taken: 'This nickname is taken', bad_creds: 'Wrong nickname or password', rate: 'Too many attempts, wait a bit', off: 'Accounts are not enabled on the server yet', db: 'Database unavailable, try again in a minute', net: 'No connection to the server', server: 'Server error', auth: 'Session expired — log in again', bad_req: 'Bad request' }
+  };
+  function L() { var l = (document.documentElement.lang || 'ru').slice(0, 2); return TX[l] || TX.ru; }
+  function errText(j) { var T = L(); return (j && j.code && T[j.code]) || (j && j.error) || T.net; }
+
+  /* ---------- хранилище ---------- */
+  function rd(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+  function wr(k, v) { try { if (v === null || v === undefined) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { /* нет хранилища */ } }
+  function pj(k) { var v = rd(k); if (v === null) return null; try { return JSON.parse(v); } catch (e) { return null; } }
+  var KEYS = [['wallet', 'cherep3_wallet', 'j'], ['owned', 'cherep3_owned', 'j'], ['iwallet', 'cherep3_inf_wallet', 'j'], ['iowned', 'cherep3_inf_owned', 'j'],
+    ['char', 'sk_char', 'r'], ['ichar', 'inf_sk_char', 'r'], ['veh', 'sk_veh', 'r']];
+
+  /* приведение данных к виду, как их хранит сервер (одинаковый порядок, сортировка списков, границы) */
+  function ni(x, a, b) { return typeof x === 'number' && isFinite(x) ? Math.max(a, Math.min(b, Math.floor(x))) : null; }
+  function idl(a) { if (!Array.isArray(a)) return null; var o = []; for (var i = 0; i < a.length && o.length < 300; i++) { var x = a[i]; if (typeof x === 'string' && /^[a-zA-Z0-9_.\-]{1,32}$/.test(x) && o.indexOf(x) < 0) o.push(x); } return o.sort(); }
+  function ids(s) { return typeof s === 'string' && /^[a-zA-Z0-9_.\-]{1,32}$/.test(s) ? s : null; }
+  function norm(d) {
+    var o = {}, v; d = d || {};
+    if ((v = ni(d.wallet, 0, 1e9)) !== null) o.wallet = v;
+    if ((v = idl(d.owned)) !== null) o.owned = v;
+    if ((v = ni(d.iwallet, 0, 1e9)) !== null) o.iwallet = v;
+    if ((v = idl(d.iowned)) !== null) o.iowned = v;
+    if ((v = ids(d.char)) !== null) o.char = v;
+    if ((v = ids(d.ichar)) !== null) o.ichar = v;
+    if ((v = ids(d.veh)) !== null) o.veh = v;
+    if (d.prof && typeof d.prof === 'object') {
+      var p = {};
+      if (typeof d.prof.nick === 'string') p.nick = d.prof.nick.replace(/[<>&"']/g, '').slice(0, 14);
+      if ((v = ni(d.prof.xp, 0, 1e9)) !== null) p.xp = v;
+      if (Object.keys(p).length) o.prof = p;
+    }
+    if (d.sel && typeof d.sel === 'object') {
+      var s = {};
+      ['primary', 'side', 'role'].forEach(function (k) { var q = ids(d.sel[k]); if (q !== null) s[k] = q; });
+      if ((v = ni(d.sel.brig, 0, 2)) !== null) s.brig = v;
+      if (Object.keys(s).length) o.sel = s;
+    }
+    return o;
+  }
+  function readRaw() {
+    var d = {};
+    KEYS.forEach(function (k) { var v = k[2] === 'r' ? rd(k[1]) : pj(k[1]); if (v !== null && v !== undefined) d[k[0]] = v; });
+    var p = pj('cherep3_prof'); if (p && typeof p === 'object') d.prof = { nick: p.nick, xp: p.xp };
+    var o = pj('cherep3_opts');
+    if (o && typeof o === 'object') { var s = {}; SELK.forEach(function (k) { if (o[k] !== undefined) s[k] = o[k]; }); d.sel = s; }
+    return d;
+  }
+  var readNorm = function () { return norm(readRaw()); };
+  var str = function (d) { return JSON.stringify(d); };
+  var isEmpty = function (d) { return !d || Object.keys(d).length === 0; };
+
+  /* записать данные аккаунта в хранилище игры (то, чего в данных нет — убирается) */
+  function applyData(d) {
+    d = norm(d);
+    KEYS.forEach(function (k) {
+      if (d[k[0]] === undefined) wr(k[1], null); else wr(k[1], k[2] === 'r' ? String(d[k[0]]) : JSON.stringify(d[k[0]]));
+    });
+    if (d.prof) { var p = pj('cherep3_prof'); if (!p || typeof p !== 'object') p = {}; if ('nick' in d.prof) p.nick = d.prof.nick; if ('xp' in d.prof) p.xp = d.prof.xp; wr('cherep3_prof', JSON.stringify(p)); }
+    else wr('cherep3_prof', null);
+    var o = pj('cherep3_opts');
+    if (!o || typeof o !== 'object') { if (!d.sel) return; o = {}; }
+    SELK.forEach(function (k) { if (d.sel && d.sel[k] !== undefined) o[k] = d.sel[k]; else delete o[k]; });
+    wr('cherep3_opts', JSON.stringify(o));
+  }
+
+  /* ---------- сессия ---------- */
+  function loadAcc() { var a = pj(LS); return a && a.t ? a : null; }
+  function saveAcc(a) { wr(LS, a ? JSON.stringify(a) : null); }
+  var acc = loadAcc(), state = acc ? 'pull' : 'guest', needPull = !!acc, busy = false;
+
+  function api() { return window.__cherep3 || null; }
+  function inMenu() { var a = api(); return !!(a && a.G && a.G.state === 'menu'); }
+  function inRoom() { try { return !!(window.__skNetStats && window.__skNetStats().room); } catch (e) { return false; } }
+  function reloadNow() { try { sessionStorage.setItem('sk_reload', '1'); } catch (e) { /* не критично */ } location.reload(); }
+
+  /* ---------- сеть ---------- */
+  function post(route, body, ms, keepalive) {
+    var ctl = typeof AbortController === 'function' ? new AbortController() : null, to = ctl ? setTimeout(function () { ctl.abort(); }, ms || 30000) : 0;
+    var init = { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=UTF-8' }, body: JSON.stringify(body) };
+    if (ctl) init.signal = ctl.signal; if (keepalive) init.keepalive = true;
+    return fetch(API + route, init).then(function (r) { return r.json().then(function (j) { j._s = r.status; return j; }); })
+      .catch(function () { return { ok: false, code: 'net' }; })
+      .then(function (j) { if (to) clearTimeout(to); return j; });
+  }
+
+  /* ---------- отметка состояния в меню ---------- */
+  function paintBtn() {
+    var T = L(), b = document.getElementById('accBtnT'), s = document.getElementById('accSt'); if (!b || !s) return;
+    var lb = document.querySelector('#accRow label'); if (lb) lb.textContent = T.title;
+    acc = loadAcc();
+    if (!acc) { b.textContent = T.btnIn; s.textContent = T.guest; return; }
+    b.textContent = acc.n + ' · ' + T.title;
+    s.textContent = state === 'saving' ? T.saving : state === 'offline' ? T.offline : state === 'pull' ? T.sync : T.ok;
+  }
+  function setState(s) { state = s; paintBtn(); if (!modal.classList.contains('hidden')) paintModal(); }
+  var toastT = 0;
+  function toast(m) { var e = document.getElementById('skAccToast'); e.textContent = m; e.classList.remove('hidden'); clearTimeout(toastT); toastT = setTimeout(function () { e.classList.add('hidden'); }, 4200); }
+
+  /* ---------- синхронизация ---------- */
+  function adoptServer(j) {          // сервер главнее: забираем его данные и перезапускаем страницу
+    if (!inMenu() || inRoom()) return false;
+    applyData(j.data);
+    var a = loadAcc(); if (!a) return false;
+    a.r = j.rev; a.s = str(readNorm()); a.at = Date.now(); saveAcc(a);
+    reloadNow(); return true;
+  }
+  function expire() { saveAcc(null); acc = null; needPull = false; state = 'guest'; paintBtn(); toast(L().expired); if (!modal.classList.contains('hidden')) paintModal(); }
+
+  function pull() {
+    if (busy) return; acc = loadAcc(); if (!acc) return;
+    busy = true; setState('pull');
+    post('/api/pull', { token: acc.t }, 70000).then(function (j) {
+      busy = false;
+      if (j.code === 'auth') return expire();
+      if (!j.ok) return setState('offline');
+      needPull = false;
+      var a = loadAcc(); if (!a) return;
+      var ls = str(readNorm()), sv = str(norm(j.data));
+      if (j.rev !== a.r) {
+        if (sv === ls) { a.r = j.rev; a.s = ls; saveAcc(a); }
+        else if (isEmpty(norm(j.data))) { a.r = j.rev; saveAcc(a); }               // у сервера пусто — наш прогресс уйдёт при следующей отправке
+        else if (!adoptServer(j)) { needPull = true; return setState('offline'); }  // не в меню — попробуем позже
+      }
+      setState('ok'); push();
+    });
+  }
+  function push(force, keepalive) {
+    acc = loadAcc(); if (!acc || needPull) return Promise.resolve(false);
+    var cur = readNorm(), s = str(cur);
+    if (s === acc.s && !force) { if (state !== 'ok') setState('ok'); return Promise.resolve(true); }
+    if (busy) return Promise.resolve(false);
+    busy = true; setState('saving');
+    return post('/api/sync', { token: acc.t, rev: acc.r, data: cur }, 30000, keepalive).then(function (j) {
+      busy = false;
+      if (j.ok) { var a = loadAcc(); if (a) { a.r = j.rev; a.s = s; a.at = Date.now(); saveAcc(a); } setState('ok'); return true; }
+      if (j.conflict) { if (!adoptServer(j)) setState('offline'); return false; }
+      if (j.code === 'auth') { expire(); return false; }
+      setState('offline'); return false;
+    });
+  }
+  function tick() { if (!loadAcc()) return; if (needPull) { if (inMenu()) pull(); } else push(); }
+  setInterval(tick, 12000); setTimeout(tick, 2500);
+  document.addEventListener('visibilitychange', function () { if (document.hidden) push(false, true); else tick(); });
+  window.addEventListener('pagehide', function () { push(false, true); });
+
+  /* ---------- окно ---------- */
+  var modal = document.getElementById('skAcc'), box = document.getElementById('skAccBox');
+  var tab = 'in', msg = '', msgCls = '', working = false, logoutWarned = false;
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  function paintModal() {
+    var T = L(), h; acc = loadAcc();
+    if (acc) {
+      var at = acc.at ? new Date(acc.at).toLocaleString() : '—';
+      h = '<h2>' + T.title + '</h2><div class="sa-note" style="margin:0">' + T.as + '</div><div class="sa-who">' + esc(acc.n) + '</div>' +
+        '<div class="sa-note">' + T.last + ': ' + esc(at) + '</div><div class="sa-note">' + T.hint + '</div>' +
+        '<div class="sa-msg ' + msgCls + '" id="saMsg">' + esc(msg || (state === 'saving' ? T.saving : state === 'offline' ? T.offline : '')) + '</div>' +
+        '<div class="sa-btns"><button type="button" class="btn sm wide" id="saNow"' + (working ? ' disabled' : '') + '>' + T.now + '</button>' +
+        '<button type="button" class="btn ghost sm wide" id="saOut"' + (working ? ' disabled' : '') + '>' + T.out + '</button>' +
+        '<button type="button" class="btn ghost sm wide" id="saClose">' + T.close + '</button></div>';
+    } else {
+      var reg = tab === 'reg';
+      h = '<h2>' + T.title + '</h2><div class="seg"><button type="button" id="saTabIn" class="' + (reg ? '' : 'on') + '">' + T.tabIn + '</button><button type="button" id="saTabReg" class="' + (reg ? 'on' : '') + '">' + T.tabReg + '</button></div>' +
+        '<div class="sa-fields"><div class="sa-f' + (reg ? ' sa-full' : '') + '"><label class="sa-l" for="saNick">' + T.nick + '</label><input class="txt" id="saNick" maxlength="14" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false"></div>' +
+        '<div class="sa-f"><label class="sa-l" for="saPw">' + T.pass + '</label><input class="txt" id="saPw" type="password" maxlength="64" autocomplete="' + (reg ? 'new-password' : 'current-password') + '" autocapitalize="off" autocorrect="off" spellcheck="false"></div>' +
+        (reg ? '<div class="sa-f"><label class="sa-l" for="saPw2">' + T.pass2 + '</label><input class="txt" id="saPw2" type="password" maxlength="64" autocomplete="new-password" autocapitalize="off" autocorrect="off" spellcheck="false"></div>' : '') + '</div>' +
+        '<label class="sa-chk"><input type="checkbox" id="saShow"> ' + T.show + '</label>' +
+        '<div class="sa-note">' + (reg ? T.noteReg : T.noteIn) + '</div>' +
+        '<div class="sa-msg ' + msgCls + '" id="saMsg">' + esc(msg) + '</div>' +
+        '<div class="sa-btns"><button type="button" class="btn wide" id="saGo"' + (working ? ' disabled' : '') + '>' + (reg ? T.goReg : T.goIn) + '</button>' +
+        '<button type="button" class="btn ghost sm wide" id="saClose">' + T.close + '</button></div>';
+    }
+    var keep = { n: '', p: '', p2: '' }, e1 = document.getElementById('saNick'), e2 = document.getElementById('saPw'), e3 = document.getElementById('saPw2');
+    if (e1) { keep.n = e1.value; keep.p = e2 ? e2.value : ''; keep.p2 = e3 ? e3.value : ''; }
+    box.innerHTML = h;
+    var n = document.getElementById('saNick'), p = document.getElementById('saPw'), p2 = document.getElementById('saPw2');
+    if (n) { n.value = keep.n; p.value = keep.p; if (p2) p2.value = keep.p2; }
+    wire();
+  }
+  function setMsg(m, cls) { msg = m || ''; msgCls = cls || ''; var e = document.getElementById('saMsg'); if (e) { e.textContent = msg; e.className = 'sa-msg ' + msgCls; } }
+  function $(id) { return document.getElementById(id); }
+  function wire() {
+    var c = $('saClose'); if (c) c.onclick = closeModal;
+    if ($('saTabIn')) { $('saTabIn').onclick = function () { tab = 'in'; setMsg(''); paintModal(); }; $('saTabReg').onclick = function () { tab = 'reg'; setMsg(''); paintModal(); }; }
+    if ($('saShow')) $('saShow').onchange = function () { var t = this.checked ? 'text' : 'password'; $('saPw').type = t; if ($('saPw2')) $('saPw2').type = t; };
+    if ($('saGo')) { $('saGo').onclick = submit; ['saNick', 'saPw', 'saPw2'].forEach(function (id) { var e = $(id); if (e) e.onkeydown = function (ev) { if (ev.key === 'Enter') submit(); ev.stopPropagation(); }; }); }
+    if ($('saNow')) $('saNow').onclick = function () { working = true; setMsg(L().saving); paintModal(); push(true).then(function (ok) { working = false; setMsg(ok ? L().saved : L().offline, ok ? 'ok' : 'err'); paintModal(); }); };
+    if ($('saOut')) $('saOut').onclick = doLogout;
+  }
+  function openModal() { logoutWarned = false; setMsg(''); modal.classList.remove('hidden'); paintModal(); }
+  function closeModal() { modal.classList.add('hidden'); }
+
+  function submit() {
+    var T = L(), reg = tab === 'reg', nick = ($('saNick').value || '').normalize('NFC').trim(), pw = $('saPw').value || '';
+    if (!NICK_RE.test(nick)) return setMsg(T.bad_nick, 'err');
+    if (pw.length < 6 || pw.length > 64) return setMsg(T.bad_pass, 'err');
+    if (reg && pw !== ($('saPw2').value || '')) return setMsg(T.mism, 'err');
+    if (!reg && inRoom()) return setMsg(T.room, 'err');
+    if (working) return;
+    if (reg) {                         // позывной по умолчанию заменяем на ник аккаунта
+      var p = pj('cherep3_prof'), cur = p && typeof p.nick === 'string' ? p.nick : '';
+      if (!cur || DEF_NICKS.indexOf(cur) >= 0) { var ni_ = $('nick'); if (ni_) { ni_.value = nick; ni_.dispatchEvent(new Event('input', { bubbles: true })); } else { p = p || {}; p.nick = nick; wr('cherep3_prof', JSON.stringify(p)); } }
+    }
+    working = true; setMsg(T.saving); $('saGo').disabled = true;
+    var wake = setTimeout(function () { if (working) setMsg(T.wake); }, 6000);
+    var body = { nick: nick, password: pw }; if (reg) body.data = readNorm();
+    post(reg ? '/api/register' : '/api/login', body, 80000).then(function (j) {
+      clearTimeout(wake); working = false;
+      if (!j.ok) { setMsg(errText(j), 'err'); return paintModal(); }
+      var a = { t: j.token, n: j.nick, r: j.rev, s: '', at: Date.now() };
+      if (reg || isEmpty(norm(j.data))) {      // у сервера нет прогресса — остаётся прогресс этого телефона
+        a.s = reg ? str(readNorm()) : ''; saveAcc(a); acc = a; needPull = false; setMsg(reg ? T.created : '', 'ok'); setState('ok'); paintModal();
+        if (!reg) push(true);
+        return;
+      }
+      saveAcc(a); acc = a; needPull = false; setMsg(T.loading, 'ok');
+      applyData(j.data); a.s = str(readNorm()); saveAcc(a);
+      reloadNow();
+    });
+  }
+  function doLogout() {
+    var T = L(); if (working) return; working = true; setMsg(T.saving); paintModal();
+    var done = function () {
+      var a = loadAcc();
+      if (a) post('/api/logout', { token: a.t }, 8000);
+      applyData({}); saveAcc(null); reloadNow();
+    };
+    push(true).then(function (ok) {
+      if (ok || logoutWarned || !loadAcc()) return done();
+      working = false; logoutWarned = true; setMsg(T.outFail, 'err'); paintModal();
+    });
+  }
+
+  /* ---------- запуск ---------- */
+  var btn = document.getElementById('accBtn'); if (btn) btn.onclick = openModal;
+  modal.addEventListener('click', function (e) { if (e.target === modal) closeModal(); });
+  try { new MutationObserver(function () { paintBtn(); if (!modal.classList.contains('hidden')) paintModal(); }).observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] }); } catch (e) { /* не критично */ }
+  paintBtn();
+  window.SkAccount = { push: push, pull: pull, readNorm: readNorm, applyData: applyData, norm: norm, state: function () { return { state: state, acc: loadAcc(), needPull: needPull }; }, open: openModal };
 })();
 </script>
 </body>
