@@ -944,10 +944,10 @@ body.touch #capWidget { top: calc(82px + var(--sa-t)); transform: translateX(-50
 <body>
 <script>/* данные 3D-моделей: сразу грузится только выбранный персонаж и техника; остальное — по требованию из магазина */
 (function(){
-var W=window,K=W.SKAUTY_INFINITE?'inf_':'',V='?v=5',P={};
+var W=window,K=W.SKAUTY_INFINITE?'inf_':'',V='?v=8',P={};
 function g(k){try{return localStorage.getItem(k)}catch(e){return null}}
 try{if(sessionStorage.getItem('sk_reload')){sessionStorage.removeItem('sk_reload');W.__CHEREP_SKIP_CUTSCENE=true}}catch(e){}
-var F={glb1:'skauty_soldier.js',glb2:'skauty_fighter.js'},sk=g(K+'sk_char'),list=['skauty_sam.js'];
+var F={glb1:'skauty_soldier.js',glb2:'skauty_fighter.js'},sk=g(K+'sk_char'),list=['skauty_sam.js','skauty_fsb.js'];
 if(F[sk])list.push(F[sk]);
 if(g('sk_veh')!=='classic')list.push('skauty_btr.js','skauty_drone.js');
 for(var i=0;i<list.length;i++)document.write('<script src="'+list[i]+V+'"><\/script>');
@@ -10298,6 +10298,27 @@ const Viewmodel = (() => {
   const TA = { p: new V3(), F: new V3(), N: new V3() }, TB = { p: new V3(), F: new V3(), N: new V3() }, HL = { p: new V3(), F: new V3(), N: new V3() }, HR = { p: new V3(), F: new V3(), N: new V3() };
   const _tq = new Q4(), _te = new THREE.Euler();
 
+  /* ---------- рукава и перчатки под модель бойца ---------- */
+  let fpBase = null, fpCur = 'classic';
+  const _gc = new THREE.Color(), _gb = new THREE.Color();
+  /** Цвета рукавов и перчаток от первого лица — как у модели бойца (у классики — её собственные, остальные берут палитру своей текстуры). */
+  function applyFp(id) {
+    if (!armMats.length || !fpBase || fpCur === id) return;
+    fpCur = id;
+    const f = id === 'classic' ? fpBase : ((typeof Soldier !== 'undefined' && Soldier.skinFp && Soldier.skinFp(id)) || fpBase), cam = f.camo, thr = cam.thr || fpBase.camo.thr;
+    for (const m of armMats) {
+      const U = m.userData.U; if (!U) continue;
+      for (let i = 0; i < 4; i++) U.uC.value[i].set(cam.c[i]).convertSRGBToLinear().multiplyScalar(ARM_LIFT);
+      U.uC.value[0].lerp(U.uC.value[1], 0.2);
+      U.uT.value.set(thr[0], thr[1], thr[2]);
+    }
+    if (capMat) capBase.set(cam.c[1]).convertSRGBToLinear().multiplyScalar(ARM_LIFT);
+    let gm = null; if (hand[0]) hand[0].root.traverse(o => { if (!gm && o.isMesh) gm = o.material; });   // материал кистей общий — множитель к цветам перчатки классики
+    if (gm) {
+      _gc.set(mixHex(f.glove || 0x323628, 0xffffff, 0.1)); _gb.set(mixHex(fpBase.glove || 0x323628, 0xffffff, 0.1));
+      gm.color.setRGB(clamp((_gc.r + 0.03) / (_gb.r + 0.03), 0.3, 2.2), clamp((_gc.g + 0.03) / (_gb.g + 0.03), 0.3, 2.2), clamp((_gc.b + 0.03) / (_gb.b + 0.03), 0.3, 2.2));
+    }
+  }
   /* ---------- сборка ---------- */
   function armGeo() {
     const b = new GeoBuilder(), ub = new GeoBuilder();
@@ -10336,6 +10357,7 @@ const Viewmodel = (() => {
     const m = new THREE.MeshLambertMaterial({ color: 0xffffff, skinning: true, side: THREE.DoubleSide });
     const cols = camo.c.map(h => new THREE.Color(h).convertSRGBToLinear().multiplyScalar(ARM_LIFT)); cols[0].lerp(cols[1], 0.2);   // самый тёмный цвет текстуры — почти чёрный (швы, тени): вблизи подтягиваем к основному
     const U = { uC: { value: cols }, uT: { value: new THREE.Vector3(camo.thr[0], camo.thr[1], camo.thr[2]) }, uO: { value: new THREE.Vector3(o[0], o[1], o[2]) } };
+    m.userData.U = U;
     m.onBeforeCompile = sh => {
       Object.assign(sh.uniforms, U);
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vLoc;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvLoc = transformed;');
@@ -10379,6 +10401,7 @@ const Viewmodel = (() => {
     root = new THREE.Group(); root.name = 'viewmodel'; cam.add(root);
     wp = new THREE.Group(); root.add(wp);
     const pk = fpPack(), g = pk ? null : armGeo();
+    fpBase = pk ? pk.fp : null; fpCur = 'classic';
     if (pk) {
       Hands.setPalette(glovePalette(pk.fp));
       armMats = [sleeveMaterial(pk.fp.camo, [0, 0, 0]), sleeveMaterial(pk.fp.camo, [3.7, 1.3, 8.2])];
@@ -10411,9 +10434,11 @@ const Viewmodel = (() => {
   /** Привязка к бойцу (камуфляж рукавов). */
   function attach(u) {
     unit = u; lastYaw = u.yaw; lastPitch = u.pitch; wid = '';
-    const key = u.team + ':' + (u.variant % 3);
+    const sid = Soldier.teamSkinId ? Soldier.teamSkinId(u.team | 0) : 'classic';
+    const key = u.team + ':' + (u.variant % 3) + ':' + sid;
     if (key !== teamKey) {
       teamKey = key; const c = Soldier.CAMO[((u.variant % 3) + 3) % 3];
+      applyFp(sid);
       if (armMats.length) tintArms(); else { sleeveMat.color.copy(lin(c.cloth)); sleeveMat.needsUpdate = true; }
     }
     equip(u.slots[u.cur] ? u.slots[u.cur].id : 'ak74m');
@@ -11623,9 +11648,9 @@ const Soldier = (() => {
   const TEAMC = [0x2f6bff, 0xe23b3b];
 
   let scene = null, noiseTex = null, ready = false;
-  const REST_W = [];                                  // мировые матрицы костей в позе покоя
+  let REST_W = [];                                  // мировые матрицы костей в позе покоя
   const geoCache = {};
-  const pool = [];
+  const pools = { pk: [], sk: [], pr: [] };            // пул по виду скелета: классика / 3D-скин / запасной процедурный (раскладка костей у них разная)
   const live = [];
 
   /* ---------- временные объекты ---------- */
@@ -11775,6 +11800,19 @@ const Soldier = (() => {
     LH = -REST[8][1] + (HIP0 + REST[8][1] + REST[9][1] + REST[12][1]);
     EYE = p.eye; AIMC = p.aimC; HC = p.head.c; PRIM = p.prim;
   }
+  /* ---- Профили скелета: у классики (пакет Models) и у 3D-скинов (ЗСУ / ФСБ) раскладка костей разная. У каждого бойца свой профиль,
+     он подставляется перед любой работой с этим бойцом (см. WPf внизу модуля), поэтому в одном бою живут обе модели. ---- */
+  let PD = null, curP = null;
+  function profDefault() {
+    if (PD) return PD;
+    PD = { rest: REST.map(r => r.slice()), L1, L2, sho: SHO, shy: SHY, eye: EYE.slice(), aimC: AIMC.slice(), head: { c: HC.slice() }, prim: PRIM, restW: null };
+    return PD;
+  }
+  function useP(P) {
+    if (!P || curP === P) return;
+    curP = P; applyProfile(P);
+    REST_W = P.restW || (P.restW = []);
+  }
   /** Ступня ниже лодыжки — жёстко на кости стопы: смешанные веса давали «шипы» на пятке и носке при сгибе стопы. */
   function rigidFoot(g) {
     const P = g.attributes.position, I = g.attributes.skinIndex, W = g.attributes.skinWeight;
@@ -11791,7 +11829,6 @@ const Soldier = (() => {
   function pack() {
     if (PK !== null) return PK;
     PK = false;
-    if (skinData()) return PK;
     try {
       if (typeof Models === 'undefined' || !Models.ready || !Models.assets || !Models.assets.soldier) return PK;
       const a = Models.asset('soldier'); if (!a || !a.prof) return PK;
@@ -11799,7 +11836,6 @@ const Soldier = (() => {
       for (const m of a.meshes) if (m.part === 'body') geo[m.lod] = Models.geometry(a, m);
       if (!geo[0] || !geo[1] || !geo[2]) return PK;
       for (const g of geo) rigidFoot(g);
-      applyProfile(a.prof);
       PK = { a, geo, prof: a.prof, map: null, mats: [] };
       Models.texture(a, 0).then(T => { PK.map = T; for (const m of PK.mats) { m.map = T; m.color.setRGB(1, 1, 1); m.needsUpdate = true; } }, e => console.warn('Текстура солдата:', e));
     } catch (e) { console.warn('Модель солдата недоступна — запасная:', e && e.message); PK = false; }
@@ -11858,14 +11894,19 @@ const Soldier = (() => {
      Создание / пул
      ============================================================ */
   function init(sc) {
+    profDefault();                                       // раскладка костей по умолчанию — до первой подстановки профиля
     scene = sc; if (ready) return;
     noiseTex = noiseTexture(); ready = true; pack();
     if (PK && typeof Models !== 'undefined') Models.prefetch('soldier');
   }
 
   /* ---------- Персонажи из GLB («Боец ВСУ 3D», «Штурмовик ОШБР»): перепривязаны к 14 костям игры, 3 уровня детализации, один атлас на модель ---------- */
-  const SKIN_VAR = { glb1: '__SK_SOLDIER', glb2: '__SK_FIGHTER' };       // глобальные переменные файлов данных (грузится только выбранный)
-  const SKIN_FILE = { glb1: 'skauty_soldier.js', glb2: 'skauty_fighter.js' };
+  const SKIN_VAR = { glb1: '__SK_SOLDIER', glb2: '__SK_FIGHTER', fsb: '__SK_FSB' };       // глобальные переменные файлов данных (грузится только выбранный)
+  const SKIN_FILE = { glb1: 'skauty_soldier.js', glb2: 'skauty_fighter.js', fsb: 'skauty_fsb.js' };
+  /** Цвета рукавов и перчаток от первого лица под каждую модель (камуфляж из текстуры самой модели). У классики — из пакета Models. */
+  const SKIN_FP = { glb1: { glove: 0x54574e, gloveDark: 0x2e2f2a, camo: { c: [0x58594e, 0x987e65, 0xac997f, 0xceb299], thr: [0.5321, 0.6489, 0.6753] } },
+    glb2: { glove: 0x302e28, gloveDark: 0x1a1916, camo: { c: [0x25211c, 0x3a342e, 0x48423b, 0x6a5f55], thr: [0.5321, 0.6489, 0.6753] } },
+    fsb: { glove: 0x1f201f, gloveDark: 0x111111, camo: { c: [0x191919, 0x454941, 0x4d5248, 0x898b75], thr: [0.5321, 0.6489, 0.6753] } } };
   const skinKey = () => (window.SKAUTY_INFINITE ? 'inf_' : '') + 'sk_char';
   const skinOwned = id => {
     try { if (typeof Shop !== 'undefined' && Shop.owned('skin_' + id)) return true; } catch (e) { /* магазин ещё не создан */ }
@@ -11874,7 +11915,7 @@ const Soldier = (() => {
   /** Выбранный персонаж: 'classic' | 'glb1' | 'glb2'. Не куплен или неизвестен — классика. */
   const skinId = () => {
     let v = 'classic'; try { v = localStorage.getItem(skinKey()) || 'classic'; } catch (e) { /* нет хранилища */ }
-    return SKIN_VAR[v] && skinOwned(v) ? v : 'classic';
+    return (v === 'glb1' || v === 'glb2') && skinOwned(v) ? v : 'classic';
   };
   const skinData = () => { const k = SKIN_VAR[skinId()]; return k ? (window[k] || null) : null; };
   /** Распаковка файла данных: геометрии [LOD0, LOD1, LOD2] + текстура. only — какие уровни нужны (витрине хватает нулевого). */
@@ -11904,26 +11945,30 @@ const Soldier = (() => {
     return { geo, tex, tris: m.lods.map(l => l.ni / 3) };
   }
   function disposeSkin(S) { if (!S) return; for (const g of S.geo) if (g) g.dispose(); if (S.tex) S.tex.dispose(); }
-  let GLBG = null, GLBID = '';
-  /** Данные выбранного персонажа (геометрии 3 LOD + текстура) или false — тогда играет классический боец. */
-  function glbGeo() {
-    const id = skinId();
-    if (GLBG !== null && GLBID === id) return GLBG;
-    const old = GLBG; GLBG = false; GLBID = id;
-    try { const D = skinData(); if (D) GLBG = decodeSkin(D); } catch (e) { console.warn('Персонаж GLB недоступен — запасной:', e && e.message); GLBG = false; }
-    if (old && old !== GLBG) disposeSkin(old);
-    return GLBG;
+  const SKC = {};                                      // распакованные 3D-скины: id → { geo, tex, tris } (false — не удалось)
+  function skinGet(id) {
+    if (SKC[id] !== undefined) return SKC[id];
+    const k = SKIN_VAR[id], D = k && window[k]; if (!D) return null;       // файл ещё не загружен — не запоминаем
+    try { SKC[id] = decodeSkin(D); } catch (e) { console.warn('Персонаж GLB недоступен — запасной:', e && e.message); SKC[id] = false; }
+    return SKC[id];
   }
+  /** Модель команды. ВС РФ — оператор (если файл данных есть), ЗСУ — выбранная игроком (классика / ВСУ 3D / Штурмовик). 'classic' — модель из пакета. */
+  function teamSkinId(team) {
+    if (team === 1) return skinGet('fsb') ? 'fsb' : 'classic';
+    const id = skinId(); return id !== 'classic' && skinGet(id) ? id : 'classic';
+  }
+  /** Данные выбранного игроком персонажа (геометрии 3 LOD + текстура) или false — тогда у ЗСУ классический боец. */
+  function glbGeo() { const id = skinId(); return id === 'classic' ? false : (skinGet(id) || false); }
   /** Смена GLB-персонажа без перезагрузки (бойцы из пула получат новую модель при следующем появлении). */
-  function reskin() { GLBG = null; return !!glbGeo(); }
+  function reskin() { return !!glbGeo(); }
   function setLodGlb(rig, L) {
-    const S = GLBG; if (!S || rig.lodG === L) return;
+    const S = rig.sk; if (!S || rig.lodG === L) return;
     rig.lodG = L; rig.mesh.geometry = S.geo[L] || S.geo[0];
   }
   /** Модель для витрины магазина. Активный персонаж — те же буферы, что в игре (без копий); остальные — только LOD0, в кэше одна штука. */
   const PREV = {};
   function skinPreview(id, cb) {
-    if (id === skinId() && glbGeo()) { cb(null, { geo: GLBG.geo[0], tex: GLBG.tex, tris: GLBG.tris[0] }); return; }
+    if (id === skinId() && glbGeo()) { const S0 = glbGeo(); cb(null, { geo: S0.geo[0], tex: S0.tex, tris: S0.tris[0] }); return; }
     const view = S => ({ geo: S.geo[0], tex: S.tex, tris: S.tris[0] });
     if (PREV[id]) { cb(null, view(PREV[id])); return; }
     const done = () => {
@@ -11937,9 +11982,8 @@ const Soldier = (() => {
     else cb(new Error('no loader'));
   }
   function skinPreviewFree() { for (const k in PREV) { disposeSkin(PREV[k]); delete PREV[k]; } }
-  function makeMatGlb() {
-    const m = new THREE.MeshLambertMaterial({ map: glbGeo().tex, skinning: true, side: THREE.DoubleSide });
-    const W = []; for (let i = 0; i < 8; i++) W.push(new THREE.Vector4(0, 0, 0, 0));
+  function makeMatGlb(W, tex) {
+    const m = new THREE.MeshLambertMaterial({ map: tex, skinning: true, side: THREE.DoubleSide });
     m.userData.W = W;
     m.onBeforeCompile = sh => {
       sh.uniforms.uW = { value: W };
@@ -11961,9 +12005,10 @@ const Soldier = (() => {
     m.customProgramCacheKey = () => 'soldier-glb-v1';
     return m;
   }
-  function makeRig() {
+  function makeRig(kind, S) {
     const root = new THREE.Group(); root.name = 'soldier';
-    const bones = [], pk = pack();
+    const pk = kind === 'pk' ? pack() : false, bones = [];
+    useP(pk ? pk.prof : profDefault());
     for (let i = 0; i < NB; i++) {
       const b = new THREE.Bone(); b.name = BN[i]; b.position.set(REST[i][0], REST[i][1], REST[i][2]);
       bones.push(b); if (PARENT[i] >= 0) bones[PARENT[i]].add(b);
@@ -11975,8 +12020,9 @@ const Soldier = (() => {
       W = []; for (let i = 0; i < 8; i++) W.push(new THREE.Vector4(0, 0, 0, 0));
       U = { uW: { value: W }, uTeam: { value: new THREE.Color() }, uB1: { value: new THREE.Color() }, uB2: { value: new THREE.Color() }, uBS: { value: 0 }, uTint: { value: new THREE.Color(1, 1, 1) } };
       mat = makeMatPack(0, U); matV = makeMatPack(1, U);
-    } else { mat = glbGeo() ? makeMatGlb() : makeMat(); W = mat.userData.W; }
-    const mesh = new THREE.SkinnedMesh(pk ? pk.geo[0] : (glbGeo() ? glbGeo().geo[0] : geoFor(0, 0, 0)), mat);
+    } else if (kind === 'sk') { W = []; for (let i = 0; i < 8; i++) W.push(new THREE.Vector4(0, 0, 0, 0)); mat = makeMatGlb(W, S.tex); }
+    else { mat = makeMat(); W = mat.userData.W; }
+    const mesh = new THREE.SkinnedMesh(pk ? pk.geo[0] : (kind === 'sk' ? S.geo[0] : geoFor(0, 0, 0)), mat);
     mesh.frustumCulled = false; mesh.castShadow = true; mesh.name = 'soldierMesh';
     root.add(mesh);
     // Доп. кости из профиля модели обязаны остаться в скелете: скин индексирует их (14..22).
@@ -11988,7 +12034,7 @@ const Soldier = (() => {
     const wRoot = new THREE.Object3D(); wRoot.name = 'wRoot'; bones[2].add(wRoot);
     const gren = WeaponModels.grenade('frag'); gren.visible = false; bones[2].add(gren);
     const rig = {
-      root, mesh, bones, mat, matV, U, lod: 0, W, nW: 0, team: 0, ci: 0, wRoot, gren, weapons: {}, weapon: null, wid: '', def: null,
+      root, mesh, bones, mat, matV, U, lod: 0, W, nW: 0, kind, sk: null, skId: 'classic', lodG: 0, P: pk ? pk.prof : profDefault(), team: 0, ci: 0, wRoot, gren, weapons: {}, weapon: null, wid: '', def: null,
       a: { phase: Math.random() * TAU, sp: 0, vf: 0, vr: 0, st: 0, aim: 0, spr: 0, kick: 0, flinch: 0, lean: 0, rl: 0, t: Math.random() * 10, pitchA: 0, lowK: 0, hipsY: HIP0, hipsS: HIP0, cov: 0, cvm: 0, cvx: 0, cvy: 0, cvz: 0, cw: 1, duck: 0, dAng: 0, air: 0, airT: 0, landT: 0, ldrop: 0, trauma: { state: 'none', t: 0, dirX: 0, dirZ: 0, amp: 0, leg: 'L', bleedT: 0 } },
       rd: null, prevP: null, prevDt: 0, wDrop: null, woundPt: new Array(8).fill(null), goreT: 0, hitStamp: -1, inUse: false, wCls: 'rifle', fam: 'ak',
       act: Anim.make(), HL: { p: new THREE.Vector3(), F: new THREE.Vector3(), N: new THREE.Vector3() }, HR: { p: new THREE.Vector3(), F: new THREE.Vector3(), N: new THREE.Vector3() },
@@ -11997,10 +12043,14 @@ const Soldier = (() => {
     return rig;
   }
   function acquire(team, variant, br) {
-    const rig = pool.pop() || makeRig();
+    const sid = teamSkinId(team), S = sid === 'classic' ? null : skinGet(sid), kind = S ? 'sk' : (pack() ? 'pk' : 'pr');
+    const rig = pools[kind].pop() || makeRig(kind, S);
     const ci = ((variant | 0) % 3 + 3) % 3;
-    rig.team = team; rig.ci = ci; rig.br = br | 0;
-    if (PK) { setLook(rig); rig.lod = -1; setLod(rig, 0); } else if (glbGeo()) { rig.mesh.geometry = GLBG.geo[0]; rig.lodG = 0; if (rig.mat.map !== GLBG.tex) rig.mat.map = GLBG.tex; const T = TINT[ci], k = team ? [1.0, 0.8, 0.68] : [1, 1, 1]; rig.mat.color.setRGB(T[0] * k[0], T[1] * k[1], T[2] * k[2]); } else rig.mesh.geometry = geoFor(team, ci, br);
+    rig.team = team; rig.ci = ci; rig.br = br | 0; rig.sk = S || null; rig.skId = S ? sid : 'classic';
+    useP(rig.P);
+    if (kind === 'pk') { setLook(rig); rig.lod = -1; setLod(rig, 0); }
+    else if (kind === 'sk') { rig.mesh.geometry = S.geo[0]; rig.lodG = 0; if (rig.mat.map !== S.tex) rig.mat.map = S.tex; const T = TINT[ci]; rig.mat.color.setRGB(T[0], T[1], T[2]); }
+    else rig.mesh.geometry = geoFor(team, ci, br);
     resetRig(rig);
     scene.add(rig.root); rig.root.visible = true; rig.inUse = true; live.push(rig);
     return rig;
@@ -12030,7 +12080,7 @@ const Soldier = (() => {
     }
     rig.inUse = false; scene.remove(rig.root);
     const i = live.indexOf(rig); if (i >= 0) live.splice(i, 1);
-    pool.push(rig);
+    pools[rig.kind].push(rig);
   }
   function setWeapon(rig, id) {
     if (!id) {
@@ -12092,7 +12142,7 @@ const Soldier = (() => {
    */
   function animate(rig, dt, c) {
     if (rig.rd) return;
-    if (c.lod !== undefined) { if (PK) setLod(rig, c.lod); else if (GLBG) setLodGlb(rig, c.lod); }
+    if (c.lod !== undefined) { if (rig.kind === 'pk') setLod(rig, c.lod); else if (rig.sk) setLodGlb(rig, c.lod); }
     const a = rig.a, B = rig.bones; a.t += dt;
     rig.root.position.set(c.x, c.y, c.z); rig.root.rotation.set(0, c.yaw, 0);
     const sy = Math.sin(c.yaw), cy = Math.cos(c.yaw);
@@ -12751,10 +12801,15 @@ const Soldier = (() => {
     }
   }
 
+  const WPf = f => function (rig) { if (rig && rig.P) useP(rig.P); return f.apply(null, arguments); };   // перед работой с бойцом — профиль его скелета
+  const X = { release, setWeapon, animate, kick, flinch, wound, hitTest, muzzle, eye, joint, aimPoint, headPoint, ragdoll, hitRagdoll, triggerTrauma, dropWeapon, updateRagdoll, ragdollCenter, solveArm, poseArmWorld };
+  for (const k in X) X[k] = WPf(X[k]);
   return {
-    BI, NB, PARENT, CAMO, TEAMC, init, acquire, release, setWeapon, animate, kick, flinch, wound, hitTest, muzzle, eye, joint, aimPoint, headPoint,
-    ragdoll, hitRagdoll, triggerTrauma, dropWeapon, updateRagdoll, ragdollCenter, ik2, solveArm, poseArmWorld, live, SKIN,
-    skinId, skinKey, reskin, skinPreview, skinPreviewFree,
+    BI, NB, PARENT, CAMO, TEAMC, init, acquire, release: X.release, setWeapon: X.setWeapon, animate: X.animate, kick: X.kick, flinch: X.flinch, wound: X.wound,
+    hitTest: X.hitTest, muzzle: X.muzzle, eye: X.eye, joint: X.joint, aimPoint: X.aimPoint, headPoint: X.headPoint,
+    ragdoll: X.ragdoll, hitRagdoll: X.hitRagdoll, triggerTrauma: X.triggerTrauma, dropWeapon: X.dropWeapon, updateRagdoll: X.updateRagdoll, ragdollCenter: X.ragdollCenter,
+    ik2, solveArm: X.solveArm, poseArmWorld: X.poseArmWorld, live, SKIN,
+    skinId, skinKey, reskin, skinPreview, skinPreviewFree, teamSkinId, skinFp: id => SKIN_FP[id] || null,
     /** Множитель цвета текстуры для камуфляжа ci (0..2): рукава вьюмодели красятся так же, как боец. */
     tint: ci => TINT[((ci | 0) % 3 + 3) % 3],
     get count() { return live.length; }
@@ -15038,7 +15093,7 @@ const AI = (() => {
       stk: 0, sx: u.x, sz: u.z, sT: 0.7, ud: 1, udT: 0, jumpT: 0,
       lost: 0, lostT: 1 + r(), rescue: null, wdT: 12 + r() * 4, wdX: u.x, wdZ: u.z, solo: null,
       alert: -99, hurtAt: -99, gunAt: -99,
-      nadeT: -99, smokeT: -99, mineT: -99, flareT: -99, strikeT: -99,
+      nadeT: -99, smokeT: -99, mineT: -99, flareT: -99, strikeT: -99, droneT: -99, pilot: null,
       flankT: -99, supT: -99, healT: 0,
       nade: null, flank: null, flankDone: true, ev: { x: 0, z: 0, until: 0 },
       sply: null, srchUntil: 0, srchT: 0,
@@ -15323,10 +15378,24 @@ const AI = (() => {
     b.nade = { sel: u.sel, yaw, pitch, t: G.time, started: false, t0: 0 };
     return true;
   }
+  /** Запуск FPV-дрона ботом: враг далеко (38–240 м), у команды не больше двух дронов, у бота перерыв между запусками. */
+  function tryDrone(u, b, tx, ty, tz) {
+    const now = G.time;
+    if (b.pilot || b.nade || u.gad.d <= 0 || now - b.droneT < 55 || u.veh || !u.canAct || u.role === 'bmp' || u.hp < u.hpMax * 0.45) return false;
+    if (typeof Drone === 'undefined' || !Drone.ready || !Drone.launchBot) return false;
+    const dist = Math.hypot(tx - u.x, tz - u.z);
+    if (dist < 38 || dist > 240) return false;
+    let n = 0; const L = G.drones; for (let i = 0; i < L.length; i++) if (L[i].alive && L[i].ai && L[i].team === u.team) n++;
+    if (n >= 2) return false;
+    if (Math.random() > 0.03 + 0.05 * b.aggr) return false;                 // решение раз в ~0,3 с: не все сразу
+    const d = Drone.launchBot(u, tx, ty, tz); if (!d) return false;
+    b.pilot = d; b.droneT = now; return true;
+  }
   function gadgetsVisible(u, b) {
     const now = G.time; if (b.nade || u.throwT >= 0 || u.reloadT >= 0 || u.swapT > 0 || !u.canAct) return;
     const t = b.tgt, dist = b.tgtDist;
     if (!t || t.isDrone) return;
+    if (tryDrone(u, b, t.x, t.y, t.z)) return;
     if (u.gad.sm > 0 && u.hp < u.hpMax * 0.45 && now - b.smokeT > 30 && dist > 9 && dist < 45 && Math.random() < 0.5) {
       const k = 6 / dist; if (planThrow(u, b, u.x + (t.x - u.x) * k, t.y, u.z + (t.z - u.z) * k, 'sm')) { b.cover.ok = false; return; }
     }
@@ -15339,6 +15408,7 @@ const AI = (() => {
   function gadgetsHidden(u, b) {
     const now = G.time; if (b.nade || u.throwT >= 0 || u.reloadT >= 0 || u.swapT > 0 || !u.canAct || !b.lk.ok || b.lk.heard) return;
     const l = b.lk, age = now - l.t, dist = Math.hypot(l.x - u.x, l.z - u.z);
+    if (age < 9 && tryDrone(u, b, l.x, l.y, l.z)) return;
     if (u.gad.g > 0 && now - b.nadeT > 9 && age > 0.6 && age < 6 && dist > 9 && dist < 30 && Math.abs(l.y - u.y) < 5 && Math.random() < 0.25 + 0.3 * b.aggr) {
       if (planThrow(u, b, l.x, l.y + 0.2, l.z, 'g')) return;
     }
@@ -15907,6 +15977,11 @@ const AI = (() => {
     c.mx = 0; c.mz = 0; c.run = false; c.forceSprint = false; c.aim = false; c.lean = 0; c.fire = false; c.reload = false; c.blind = false;
     if (!u.crawl) c.stance = 0;
     checkLost(u, b, dt);
+    if (b.pilot) {                                                  // пилотирует дрон: стоит на месте (присев), пока дрон летит
+      const d = b.pilot;
+      if (d.alive && d.mot && d.owner === u && d.ai && !d.ai.cut) { c.stance = u.crawl ? 2 : 1; return; }
+      b.pilot = null;
+    }
     if (b.rescue && G.time < b.rescue.until && !b.nade) blind(u, b, b.rescue.x, b.rescue.z, dt, false);
     else if (b.nade) actNade(u, b, dt);
     else {
@@ -17664,7 +17739,7 @@ const Drone = (() => {
     update(dt) {
       this.t += dt;
       if (!this.armed && this.t > ARM_T) this.armed = true;
-      const act = D.active === this;
+      const act = D.active === this, ai = this.ai;
       // --- батарея и связь ---
       if (this.mot) {
         this.bat -= (BAT_BASE + BAT_SPD * Math.min(1.4, this.speed / VMAX)) * dt;
@@ -17672,12 +17747,13 @@ const Drone = (() => {
       }
       this.sigT -= dt;
       if (this.sigT <= 0) { this.sigT = 0.14; this.sig = signalOf(this); }
-      if (act) {
-        if (this.sig < 0.06) { this.lostT += dt; if (this.lostT > 1.4) { this.mot = false; end('link'); bus.emit('droneDead', this, 'link'); } }
+      if (act || ai) {
+        if (this.sig < 0.06) { this.lostT += dt; if (this.lostT > 1.4) { this.mot = false; if (act) end('link'); bus.emit('droneDead', this, 'link'); } }
         else this.lostT = Math.max(0, this.lostT - dt * 2);
       }
+      if (ai && this.mot) botFly(this, dt);
       // --- движение ---
-      const inp = act && this.mot ? IN : null;
+      const inp = this.mot ? (act ? IN : (ai ? ai.in : null)) : null;
       if (this.mot) {
         const cp = Math.cos(this.pitch), sp = Math.sin(this.pitch), sy = Math.sin(this.yaw), cy = Math.cos(this.yaw);
         const f = inp ? inp.fwd : 0, s = inp ? inp.str : 0, u = inp ? inp.up : 0;
@@ -17761,6 +17837,69 @@ const Drone = (() => {
     d.hp = 0; bus.emit('droneShot', d, att);
     detonate(d, d.x, d.y, d.z, true);
   }
+  /* ---------- бот-пилот: дрон летит сам к ближайшему врагу, а бот стоит на месте (как игрок, пока пилотирует) ---------- */
+  const BOT_YAW = 3.2, BOT_PIT = 2.4, BOT_LIFE = 75, BOT_SCAN = 110;
+  /** Ближайшая цель вокруг дрона: боец или техника врага (техника приоритетнее). */
+  function botTarget(d) {
+    const A = d.ai; let best = null, bd = BOT_SCAN * BOT_SCAN, by = 1;
+    const U = G.units;
+    for (let i = 0; i < U.length; i++) {
+      const e = U[i]; if (!e.alive || e.team === d.team || e.veh) continue;
+      const dx = e.x - d.x, dz = e.z - d.z, dy = e.y - d.y, q = dx * dx + dz * dz + dy * dy * 0.3;
+      if (q < bd) { bd = q; best = e; by = 1.0; }
+    }
+    const V = G.vehicles;
+    for (let i = 0; i < V.length; i++) {
+      const e = V[i]; if (!e.alive || e.team === d.team) continue;
+      const dx = e.x - d.x, dz = e.z - d.z, dy = e.y - d.y, q = (dx * dx + dz * dz + dy * dy * 0.3) * 0.6;
+      if (q < bd) { bd = q; best = e; by = 0.7; }
+    }
+    A.tgt = best; A.tgtY = by;
+  }
+  function botFly(d, dt) {
+    const A = d.ai, I = A.in; A.t += dt;
+    if (A.t > BOT_LIFE) { d.mot = false; return; }
+    A.scanT -= dt; if (A.scanT <= 0) { A.scanT = 0.4; botTarget(d); }
+    const e = A.tgt, has = !!(e && e.alive);
+    let tx, ty, tz;
+    if (has) { tx = e.x; ty = e.y + A.tgtY; tz = e.z; A.idle = 0; } else { tx = A.tx; ty = A.ty + 1; tz = A.tz; A.idle += dt; }
+    const dx = tx - d.x, dy = ty - d.y, dz = tz - d.z, hd = Math.hypot(dx, dz), dist = Math.hypot(hd, dy);
+    if (!has && dist < 14 && A.idle > 5) { d.mot = false; return; }             // цели нет — дрон садится
+    if (has && d.armed && dist < 1.9) { detonate(d, d.x, d.y, d.z, false); return; }
+    const gy = World.groundY(d.x, d.z), far = hd > 26;
+    let wantYaw = Math.atan2(-dx, -dz);
+    let wantPitch = Math.atan2((far ? Math.max(ty, gy + 9) : ty) - d.y, Math.max(hd, 0.5));    // издали идёт на высоте, у цели — пикирует
+    A.avoid = Math.max(0, A.avoid - dt);
+    const cp = Math.cos(d.pitch), fx = -Math.sin(d.yaw) * cp, fz = -Math.cos(d.yaw) * cp, fy = Math.sin(d.pitch);
+    if (World.raycast(d.x, d.y, d.z, fx, fy, fz, 7, BF.SOLID) && World.hit.t < 7) { if (A.avoid <= 0 && Math.random() < 0.3) A.side = -A.side; A.avoid = 0.7; }
+    if (A.avoid > 0) { wantPitch += 0.65; wantYaw += A.side * 0.9; }                  // стена впереди: вверх и в сторону
+    if (d.y - gy < 1.4 && hd > 6) wantPitch = Math.max(wantPitch, 0.35);
+    wantPitch = clamp(wantPitch, -0.95, 0.95);
+    const dY = wrapPi(wantYaw - d.yaw), sy = clamp(dY, -BOT_YAW * dt, BOT_YAW * dt);
+    d.yaw += sy; d.wy = sy * 60;
+    d.pitch += clamp(wantPitch - d.pitch, -BOT_PIT * dt, BOT_PIT * dt);
+    I.fwd = Math.abs(dY) > 1.2 ? 0.25 : 1;
+    I.str = far ? 0.35 * Math.sin(A.t * 1.7 + d.id) : 0;
+    I.up = 0;
+    I.boost = far && Math.abs(dY) < 0.35 && A.avoid <= 0;
+  }
+  /** Бот запускает дрон в сторону точки (tx,ty,tz). Дрон летит сам; управление ботом — в AI (стоит на месте, пока дрон жив). */
+  function launchBot(u, tx, ty, tz) {
+    if (!D.ready || !u || !u.alive || u.isPlayer || u.veh || !u.gad || u.gad.d <= 0) return null;
+    u.eye(_e);
+    const yaw = Math.atan2(-(tx - _e.x), -(tz - _e.z)), pitch = 0.4, cp = Math.cos(pitch), fx = -Math.sin(yaw) * cp, fz = -Math.cos(yaw) * cp, fy = Math.sin(pitch);
+    let x = _e.x + fx * 0.7, y = _e.y + 0.1 + fy * 0.7, z = _e.z + fz * 0.7;
+    if (World.circleBlocked(x, z, 0.3, y - 0.3, y + 0.3)) { x = _e.x; y = _e.y; z = _e.z; }
+    const d = new Fpv(u, x, y, z, yaw, pitch);
+    d.piloted = false;
+    d.ai = { in: { fwd: 0, str: 0, up: 0, boost: false }, tx, ty, tz, tgt: null, tgtY: 1, t: 0, scanT: 0, idle: 0, avoid: 0, side: Math.random() < 0.5 ? 1 : -1, cut: false };
+    d.vx = fx * 3; d.vz = fz * 3; d.vy = 2.5;
+    D.list.push(d); u.gad.d--;
+    bus.emit('droneLaunch', d, u);
+    return d;
+  }
+  /** Пилота-бота ранили или убили — связь обрывается, дрон падает. */
+  function botDown(u) { for (let i = 0; i < D.list.length; i++) { const d = D.list[i]; if (d.ai && d.owner === u && d.mot) { d.mot = false; d.ai.cut = true; } } }
   /** Вернуть управление солдату. why: 'exit' | 'boom' | 'shot' | 'link' | 'bat' | 'hurt' | 'dead'. */
   function end(why) {
     const d = D.active; if (!d) return;
@@ -17847,10 +17986,10 @@ const Drone = (() => {
   }
 
   // пилот ранен или погиб — связь обрывается, управление возвращается солдату
-  bus.on('hurt', (u, dmg) => { if (D.pilot === u && dmg > 0.5) end('hurt'); });
-  bus.on('kill', u => { if (D.pilot === u) end('dead'); });
+  bus.on('hurt', (u, dmg) => { if (D.pilot === u && dmg > 0.5) end('hurt'); if (u && u.bot && dmg > 0.5) botDown(u); });
+  bus.on('kill', u => { if (D.pilot === u) end('dead'); if (u && u.bot) botDown(u); });
 
-  return Object.assign(D, { init, launch, setInput, look, detonate: detonateActive, exit, camera, update, reset, dispose, VMAX, VBOOST, RANGE });
+  return Object.assign(D, { init, launch, launchBot, setInput, look, detonate: detonateActive, exit, camera, update, reset, dispose, VMAX, VBOOST, RANGE });
 })();
 
 </script>
@@ -22517,6 +22656,10 @@ if (document.readyState === 'loading') document.addEventListener('DOMContentLoad
 #skNetNote{font-size:11px!important;color:#92978b!important}
 #skNetPublic{width:100%;margin:4px 0 2px;padding:14px 12px;font-size:16px;letter-spacing:.08em}
 #skNetPubNote{font-size:12px!important;color:#b8b9ad;margin:4px 0 12px!important}
+#skNetPubTeam{margin:8px 0 2px}#skNetPubTeam .lbl{font-size:11px;letter-spacing:.12em;color:#c8b98e;font-weight:800;margin-bottom:5px}
+#skNetPubTeam .row{display:grid;grid-template-columns:1fr 1fr;gap:8px}#skNetPubTeam button{display:flex;flex-direction:column;align-items:center;gap:2px;padding:9px 6px}
+#skNetPubTeam button small{font-size:11px;font-weight:600;opacity:.8;letter-spacing:.04em}
+#skNetPubTeam button.on{background:#c99c3c;color:#181207;border-color:#e2c67e}#skNetPubTeam button.zsu{border-left:4px solid #2f6bff}#skNetPubTeam button.rf{border-left:4px solid #e23b3b}
 #skNetPrivH{font-size:11px;letter-spacing:.14em;color:#c8b98e;font-weight:800;margin:6px 0 2px;border-top:1px solid #3a4034;padding-top:10px}
 @media(max-width:420px){#skNetCard{padding:14px}#skNetActions{grid-template-columns:1fr}}
 </style>
@@ -22524,6 +22667,7 @@ if (document.readyState === 'loading') document.addEventListener('DOMContentLoad
  <div id="skNetCard">
   <button id="skNetClose" type="button">ЗАКРЫТЬ</button>
   <h2>СКАУТЫ · СЕТЕВАЯ КОМНАТА</h2>
+  <div id="skNetPubTeam"><div class="lbl">ТВОЯ СТОРОНА</div><div class="row"><button type="button" class="zsu" data-t="0">ЗСУ<small id="skNetCnt0"></small></button><button type="button" class="rf" data-t="1">ВС РФ<small id="skNetCnt1"></small></button></div></div>
   <button id="skNetPublic" class="primary" type="button">ОБЩАЯ КОМНАТА · 15 НА 15</button>
   <p id="skNetPubNote">Вход одной кнопкой: до 30 игроков, по 15 в каждой команде. Если игроков меньше 15, свободные места занимают боты: у каждого игрока они свои и между телефонами не синхронизируются. Когда заходит живой игрок, бот его команды уходит. Бой идёт всегда, после матча нажми «ВСТУПИТЬ В БОЙ».</p>
   <div id="skNetPrivH">СВОЯ КОМНАТА ПО КОДУ</div>
@@ -22567,15 +22711,25 @@ function close(){panel.classList.remove('open');panel.setAttribute('aria-hidden'
 $('skNetLauncher').addEventListener('click',open);
 $('skNetClose').addEventListener('click',close);
 $('skNetSpawn').addEventListener('change',()=>{localSpawnPick=Number($('skNetSpawn').value)||0;});
-function paintTeam(){const a=getApi();if(!a)return;const t=a.G.opts.team|0;document.querySelectorAll('#skNetTeam button').forEach(b=>b.classList.toggle('on',Number(b.dataset.t)===t))}
+function paintTeam(){const a=getApi();if(!a)return;const t=a.G.opts.team|0;document.querySelectorAll('#skNetTeam button,#skNetPubTeam button').forEach(b=>b.classList.toggle('on',Number(b.dataset.t)===t));
+ const hb=humansByTeam(),inPub=!!(roomCode&&pubRoom);for(let i=0;i<2;i++){const e=$('skNetCnt'+i);if(e)e.textContent=inPub?hb[i]+' из '+PUB_TEAM:''}}
 function setTeamUI(v){const a=getApi();if(!a)return;const mb=document.querySelectorAll('#oTeam button')[v];
  if(mb)mb.click();else{a.UI.setOpt('team',v);a.UI.refreshProfile()}
  paintTeam()}
-document.querySelectorAll('#skNetTeam button').forEach(b=>b.addEventListener('click',()=>{
- const a=getApi();if(!a)return;if(started){say('Сторону можно менять только до начала матча.');return}
- if(pubRoom&&roomCode){say('В общей комнате сторону назначает сервер (15 на 15).');return}
- const v=Number(b.dataset.t)|0;setTeamUI(v);say('Сторона: '+(v?'ВС РФ':'ЗСУ'));
-}));
+/* смена стороны: в комнате — через сервер (в общей не больше 15 в команде), без комнаты — просто настройка игры */
+let teamBusy=false,teamNote='';
+async function chooseTeam(v){
+ const a=getApi();if(!a||teamBusy)return;
+ if(started){say('Сторону можно менять в меню, между боями.');return}
+ const name=v?'ВС РФ':'ЗСУ';
+ if(roomCode&&socket&&socket.connected){
+  teamBusy=true;
+  try{const r=await emitAck('room:team',{team:v});setTeamUI(r.team|0);say('Сторона: '+name)}
+  catch(e){say(e.message)}
+  teamBusy=false;paintTeam();return}
+ setTeamUI(v);say('Сторона: '+name);
+}
+document.querySelectorAll('#skNetTeam button,#skNetPubTeam button').forEach(b=>b.addEventListener('click',()=>chooseTeam(Number(b.dataset.t)|0)));
 function botCount(){const v=String($('skNetBots').value),n=lastRoster.length||1;
  if(v==='auto8')return Math.max(0,8-n);if(v==='auto12')return Math.max(0,12-n);return Number(v)||0}
 function getApi(){api=window.__cherep3;return api&&api.G&&api.Units?api:null}
@@ -22600,7 +22754,7 @@ async function connectServer(){
  bindSocketEvents();return socket;
 }
 function applyRoomKind(d){if(!d)return;roomMax=Number(d.max)||12;const was=pubRoom;pubRoom=!!d.pub;sendMs=pubRoom?SEND_MS_PUB:SEND_MS_PRIV;if(was!==pubRoom)paintPublicBtn()}
-function resetRoomKind(){roomMax=12;pubRoom=false;sendMs=SEND_MS_PRIV;$('skNetStart').hidden=false;paintPublicBtn()}
+function resetRoomKind(){teamNote='';roomMax=12;pubRoom=false;sendMs=SEND_MS_PRIV;$('skNetStart').hidden=false;paintPublicBtn();paintTeam()}
 function paintPublicBtn(){const b=$('skNetPublic');if(b)b.textContent=(roomCode&&pubRoom)?'ВСТУПИТЬ В БОЙ':'ОБЩАЯ КОМНАТА · 15 НА 15'}
 function applyRoom(res){
  applyRoomKind(res);host=res.host===PID;renderRoster(res.players||[]);
@@ -22651,7 +22805,7 @@ function renderRoster(list){
  playersBox.textContent=(pubRoom?'Общая комната '+roomCode+': '+count+'/'+roomMax+' · ЗСУ '+hb[0]+'/'+PUB_TEAM+' · ВС РФ '+hb[1]+'/'+PUB_TEAM:'В комнате: '+count+'/'+roomMax+(host?' · ВЫ ХОСТ':' · ВЫ ГОСТЬ'))+(ping?' · пинг '+ping+' мс':'')+
   (list.length?'\n'+list.map((x,i)=>(i+1)+'. '+String(x.name||'Игрок')+(x.id===PID?' (вы)':'')+(x.offline?' — нет связи':'')).join('\n'):'\nОжидание игроков…');
  $('skNetStart').hidden=pubRoom;$('skNetStart').disabled=pubRoom||!host||count<2||started;
- syncBots();
+ paintTeam();syncBots();
 }
 function humansByTeam(){const h=[0,0];lastRoster.forEach(x=>{if(x&&!x.offline)h[(x.team|0)===1?1:0]++});return h}
 /* общая комната: у каждой команды всего 15 бойцов; боты добивают недостающих и уходят, когда заходят люди */
@@ -22802,7 +22956,7 @@ function beginMatch(s,o,announce){
  if(pubRoom){const h=humansByTeam();opts.netBots=null;opts.netBotsT=[Math.max(0,PUB_TEAM-h[0]),Math.max(0,PUB_TEAM-h[1])]}
  say('Загрузка общего матча…');
  Promise.resolve(a.start(opts)).then(ok=>{
-  if(ok){started=true;matchStarted=true;sawPlay=true;seq=0;close();$('skNetLauncher').hidden=true;say('Матч запущен · синхронизация игроков включена');syncBots()}
+  if(ok){started=true;matchStarted=true;sawPlay=true;seq=0;close();$('skNetLauncher').hidden=true;say('Матч запущен · синхронизация игроков включена'+teamNote);syncBots()}
   else{started=false;matchStarted=false;say('Не удалось запустить матч. Вернись в меню и попробуй снова.')}
  }).catch(e=>{started=false;matchStarted=false;say('Ошибка запуска: '+e.message)});
 }
@@ -22843,6 +22997,7 @@ $('skNetPublic').addEventListener('click',async()=>{
   const res=await emitAck('room:public',{name:nick(),pid:PID,team:want});
   roomCode=String(res.code);$('skNetCode').value='';
   if((res.team|0)!==want)setTeamUI(res.team|0);
+  teamNote=(res.team|0)!==want?' · '+(want?'ВС РФ':'ЗСУ')+' заполнены, ты в '+(res.team?'ВС РФ':'ЗСУ'):'';
   applyRoom(res);paintPublicBtn();
   say('Общая комната '+roomCode+((res.team|0)!==want?' · твоя команда заполнена, ты в '+(res.team?'ВС РФ':'ЗСУ'):'')+'\nЗагрузка боя…');
  }catch(e){roomCode='';resetRoomKind();say('Не получилось войти в общую комнату: '+e.message)}
