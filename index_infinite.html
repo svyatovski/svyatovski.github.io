@@ -945,7 +945,7 @@ body.touch #capWidget { top: calc(82px + var(--sa-t)); transform: translateX(-50
 <body>
 <script>/* данные 3D-моделей: сразу грузится только выбранный персонаж и техника; остальное — по требованию из магазина */
 (function(){
-var W=window,K=W.SKAUTY_INFINITE?'inf_':'',V='?v=9',P={};
+var W=window,K=W.SKAUTY_INFINITE?'inf_':'',V='?v=11',P={};
 function g(k){try{return localStorage.getItem(k)}catch(e){return null}}
 try{if(sessionStorage.getItem('sk_reload')){sessionStorage.removeItem('sk_reload');W.__CHEREP_SKIP_CUTSCENE=true}}catch(e){}
 var F={glb1:'skauty_soldier.js',glb2:'skauty_fighter.js'},sk=g(K+'sk_char'),list=['skauty_sam.js','skauty_fsb.js'];
@@ -2136,7 +2136,7 @@ const G = {
   opts: {                        // параметры матча (меню)
     mode: 'cap', optsVer: 2, diff: 'normal', size: 8, map: 'gostomel', tod: 'day', wx: 'clear', quality: 'auto',
     win: 50, time: 600, role: 'assault', team: 0, brig: 0, primary: 'ak74m', side: 'pm', fpvSnd: 1,
-    spawnPick: 0, netBots: null, netBotsT: null, infiniteAmmo: true
+    spawnPick: 0, netBots: null, netBotsT: null, netNoVeh: false, infiniteAmmo: true
   },
   settings: {                    // игровые настройки (меню паузы)
     sens: 1, fov: 66, aa: 0, ssaa: 1, shadows: true, far: 1, mute: false, vol: 0.8, bloom: true, view: 'fp', hand: 1, touchOpacity: 0.55, touchSize: 1, aimAssist: 1
@@ -7759,6 +7759,7 @@ const Destruct = (() => {
     // радиус и не более 2 пересборок зданий за вызов (Buildings.rebuild +
     // Batch.flush синхронны и дороги). Остальное режет Buildings.breach.
     if (!D.ready || !(radius > 0) || !Number.isFinite(radius)) return 0;
+    if (!D.netApply) bus.emit('breachCall', x, y, z, radius, dx, dz, kind);
     const L = Buildings.list; let total = 0, rebuilt = 0;
     for (let i = 0; i < L.length; i++) {
       const b = L[i]; if (!b.alive) continue;
@@ -7871,7 +7872,10 @@ const Destruct = (() => {
     if (D.needFlush) { D.needFlush = false; Batch.flush(); }
   }
   function dispose() { if (!D.ready) return; scene.remove(mesh); mesh.dispose(); geo.dispose(); mat.dispose(); D.ready = false; }
-  return Object.assign(D, { init, applyQuality, reset, update, dispose, piece, spray, hitBox, killProp, explode, breachAt, later, exposure });
+  /** Разрушение, пришедшее по сети: применяется как обычное, но не рассылается повторно. */
+  function netBreach(x, y, z, r, dx, dz, kind) { D.netApply = true; try { return breachAt(x, y, z, r, dx, dz, kind); } finally { D.netApply = false; } }
+  function netKill(rec) { D.netApply = true; try { return killProp(rec, rec.x, rec.y + 1, rec.z, 'blast', null, 0); } finally { D.netApply = false; } }
+  return Object.assign(D, { init, applyQuality, reset, update, dispose, piece, spray, hitBox, killProp, explode, breachAt, netBreach, netKill, later, exposure });
 })();
 
 </script>
@@ -11972,8 +11976,12 @@ const Soldier = (() => {
     return SKC[id];
   }
   /** Модель команды. ВС РФ — оператор (если файл данных есть), ЗСУ — выбранная игроком (классика / ВСУ 3D / Штурмовик). 'classic' — модель из пакета. */
+  let forceSk = null;
+  function setForceSkin(id) { forceSk = id || null; }
+  function ensureSkin(id) { if (id && id !== 'classic' && SKIN_FILE[id] && !skinGet(id) && window.__skLoad) window.__skLoad(SKIN_FILE[id]); }
   function teamSkinId(team) {
     if (team === 1) return skinGet('fsb') ? 'fsb' : 'classic';
+    if (forceSk) return forceSk !== 'classic' && skinGet(forceSk) ? forceSk : 'classic';
     const id = skinId(); return id !== 'classic' && skinGet(id) ? id : 'classic';
   }
   /** Данные выбранного игроком персонажа (геометрии 3 LOD + текстура) или false — тогда у ЗСУ классический боец. */
@@ -12828,7 +12836,7 @@ const Soldier = (() => {
     hitTest: X.hitTest, muzzle: X.muzzle, eye: X.eye, joint: X.joint, aimPoint: X.aimPoint, headPoint: X.headPoint,
     ragdoll: X.ragdoll, hitRagdoll: X.hitRagdoll, triggerTrauma: X.triggerTrauma, dropWeapon: X.dropWeapon, updateRagdoll: X.updateRagdoll, ragdollCenter: X.ragdollCenter,
     ik2, solveArm: X.solveArm, poseArmWorld: X.poseArmWorld, live, SKIN,
-    skinId, skinKey, reskin, skinPreview, skinPreviewFree, teamSkinId, skinFp: id => SKIN_FP[id] || null,
+    skinId, skinKey, reskin, skinPreview, skinPreviewFree, teamSkinId, setForceSkin, ensureSkin, skinFp: id => SKIN_FP[id] || null,
     /** Множитель цвета текстуры для камуфляжа ci (0..2): рукава вьюмодели красятся так же, как боец. */
     tint: ci => TINT[((ci | 0) % 3 + 3) % 3],
     get count() { return live.length; }
@@ -14057,6 +14065,7 @@ class Unit {
   hurt(dmg, info) {
     if (!this.alive || dmg <= 0) return 0;
     const att = info.att || null;
+    if (att && att.__skNetRemote && info.type === 'bullet' && this.bot && !this.__skClaim) return 0;   // выстрелы сетевых копий по настоящим ботам идут заявками (иначе урон был бы двойным)
     if (att && att !== this && att.team === this.team && !info.ff) return 0;
     if (this.spawnProt > 0 && info.type !== 'fall') return 0;
     const part = info.part || 'torso';
@@ -17126,6 +17135,8 @@ const Vehicles = (() => {
       if (!this.alive || !(dmg > 0)) return;
       info = info || {};
       const att = info.att || null;
+      if (this.puppet) { if (VH.onPuppetHit && !(att && att.team === this.team)) VH.onPuppetHit(this, dmg, info); return; }   // сетевая копия: урон считает ведущий
+      if (att && att.__skNetRemote && !VH.allowRemote && (info.type === 'bullet' || info.type === 'cannon')) return;           // повтор чужой стрельбы: настоящий урон приходит заявкой
       if (att && att.team === this.team && !info.ff) return;
       const type = info.type || 'bullet', kind = info.kind || type;
       let part = info.part || 'hull', d = dmg;
@@ -17562,6 +17573,7 @@ const Vehicles = (() => {
   }
   /** Поставить машину на карту. crewKind: 'bot' (экипаж-бот с ИИ) | 'empty'. */
   function spawn(team, x, z, yaw, crewKind) {
+    if (VH.noAi && crewKind === 'bot') return null;                    // сетевой матч: боевую технику ведёт только ведущий
     const v = new Bmp(team, x, z, yaw);
     scene.add(v.model.root); VH.list.push(v);
     sync(v);
@@ -17571,7 +17583,7 @@ const Vehicles = (() => {
   /** Поставить машину на слот карты (G.map.bmps[team][slot]). */
   function place(team, slot, crewKind) {
     const pts = G.map && G.map.bmps && G.map.bmps[team]; if (!pts || !pts[slot]) return null;
-    const p = pts[slot], v = spawn(team, p.x, p.z, p.yaw || 0, crewKind); v.slot = slot; return v;
+    const p = pts[slot], v = spawn(team, p.x, p.z, p.yaw || 0, crewKind); if (!v) return null; v.slot = slot; return v;
   }
   function enter(u, v) {
     if (!v || !v.alive || v.op || v.crew || u.veh || !u.alive || u.team !== v.team) return false;
@@ -17654,13 +17666,14 @@ const Vehicles = (() => {
     const L = VH.list;
     for (let i = 0; i < L.length; i++) {
       const v = L[i];
+      if (v.puppet && !v.wreck) { puppetStep(v, dt); continue; }
       if (v.wreck) { updateWreck(v, dt); continue; }
       if (v.crew && v.ai) VehAI.think(v, dt);
       if (v.op && !v.op.alive) { v.op.veh = null; v.op = null; }
       drive(v, dt); collide(v, dt); crushUnits(v); ground(v, dt); turret(v, dt); sync(v);
       weapons(v, dt); fx(v, dt); syncCrew(v);
     }
-    for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) separate(L[i], L[j]);
+    for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) if (!L[i].puppet && !L[j].puppet) separate(L[i], L[j]);
     // очередь возрождения ботовых машин
     const Qu = VH.queue;
     for (let i = Qu.length - 1; i >= 0; i--) {
@@ -17679,9 +17692,28 @@ const Vehicles = (() => {
       if (G.state === 'play') place(q.team, s, 'bot');
     }
   }
+  /** Сетевая копия БМП (машина ведущего): без физики, ИИ и экипажа; догоняет присланное положение. */
+  function puppet(team, x, y, z, yaw) {
+    if (!VH.ready) return null;
+    const v = new Bmp(team, x, z, yaw); v.y = y; v.puppet = true; v.crewKind = 'none';
+    v.nx = x; v.ny = y; v.nz = z; v.nyaw = yaw; v.npitch = 0; v.nroll = 0; v.ntYaw = 0; v.ngPitch = 0.03; v.nt = performance.now();
+    scene.add(v.model.root); VH.list.push(v); sync(v);
+    return v;
+  }
+  function puppetStep(v, dt) {
+    const k = 1 - Math.exp(-11 * dt), px = v.x, pz = v.z, pyaw = v.yaw;
+    v.x += (v.nx - v.x) * k; v.y += (v.ny - v.y) * k; v.z += (v.nz - v.z) * k;
+    v.yaw += wrapPi(v.nyaw - v.yaw) * k; v.pitch += (v.npitch - v.pitch) * k; v.roll += (v.nroll - v.roll) * k;
+    v.tYaw += wrapPi(v.ntYaw - v.tYaw) * k; v.gPitch += (v.ngPitch - v.gPitch) * k;
+    const idt = 1 / Math.max(dt, 1e-3); v.vx = (v.x - px) * idt; v.vz = (v.z - pz) * idt;
+    v.vf = -v.vx * Math.sin(v.yaw) - v.vz * Math.cos(v.yaw); v.speed = Math.hypot(v.vx, v.vz); v.wy = wrapPi(v.yaw - pyaw) * idt;
+    v.trL = v.trR = v.vf; v.rpm = clamp(0.25 + Math.abs(v.vf) / VMAX * 0.7, 0, 1);
+    VehicleModels.scrollTracks(v.model, v.vf * dt, v.vf * dt);
+    turret(v, dt); sync(v); fx(v, dt);
+  }
   function dispose() { reset(); VH.ready = false; }
 
-  return Object.assign(VH, { init, reset, update, dispose, spawn, place, enter, exit, nearest, smoke, makeCrew, muzzleInfo, fireSlot, removeVehicle, Bmp, VMAX, VREV, TB, HP });
+  return Object.assign(VH, { init, reset, update, dispose, puppet, spawn, place, enter, exit, nearest, smoke, makeCrew, muzzleInfo, fireSlot, removeVehicle, Bmp, VMAX, VREV, TB, HP });
 })();
 
 /* ===== 74_drone.js ===== */
@@ -17748,20 +17780,23 @@ const Drone = (() => {
     }
     /** Луч против сферы дрона; начало луча внутри сферы не считается (собственный дрон не «ловит» свои лучи). */
     hitRay(ox, oy, oz, dx, dy, dz, maxT, out) {
+      const rr = this.hr || R, rr2 = rr * rr;
       const cx = this.x - ox, cy = this.y - oy, cz = this.z - oz, c2 = cx * cx + cy * cy + cz * cz;
-      if (c2 < R2) return false;
-      const tc = cx * dx + cy * dy + cz * dz; if (tc < 0 || tc > maxT + R) return false;
-      const q2 = c2 - tc * tc; if (q2 > R2) return false;
-      const t = tc - Math.sqrt(R2 - q2); if (t < 0 || t > maxT) return false;
+      if (c2 < rr2) return false;
+      const tc = cx * dx + cy * dy + cz * dz; if (tc < 0 || tc > maxT + rr) return false;
+      const q2 = c2 - tc * tc; if (q2 > rr2) return false;
+      const t = tc - Math.sqrt(rr2 - q2); if (t < 0 || t > maxT) return false;
       out.t = t; out.x = ox + dx * t; out.y = oy + dy * t; out.z = oz + dz * t;
-      out.nx = (out.x - this.x) / R; out.ny = (out.y - this.y) / R; out.nz = (out.z - this.z) / R; out.part = 'body';
+      out.nx = (out.x - this.x) / rr; out.ny = (out.y - this.y) / rr; out.nz = (out.z - this.z) / rr; out.part = 'body';
       return true;
     }
     /** Урон: пули, осколки, взрывы. Свои не вредят. Сбитый дрон взрывается в воздухе (малый взрыв). */
     damage(dmg, info) {
-      if (this.puppet || !this.alive || !(dmg > 0)) return;
+      if (!this.alive || !(dmg > 0)) return;
+      if (this.puppet) { if (D.onPuppetHit) D.onPuppetHit(this, dmg, info || {}); return; }      // сетевая копия: урон считает ведущий
       const att = info && info.att;
       if (att && att.team === this.team) return;
+      if (att && att.__skNetRemote && info.type === 'bullet' && !D.allowRemote) return;        // повтор чужой стрельбы: настоящий урон приходит заявкой
       this.hp -= dmg; this.hitT = G.time;
       bus.emit('droneHit', this, dmg);
       if (this.hp <= 0) shotDown(this, att || null);
@@ -17788,14 +17823,15 @@ const Drone = (() => {
       if (this.mot) {
         const cp = Math.cos(this.pitch), sp = Math.sin(this.pitch), sy = Math.sin(this.yaw), cy = Math.cos(this.yaw);
         const f = inp ? inp.fwd : 0, s = inp ? inp.str : 0, u = inp ? inp.up : 0;
-        const vm = (inp && inp.boost ? VBOOST : VMAX) * (this.bat < 12 ? 0.6 : 1) * (1 - 0.45 * clamp(this.lostT / 1.4, 0, 1));
+        const vm = (inp && inp.boost ? (ai ? BOT_VBOOST : VBOOST) : (ai ? BOT_VMAX : VMAX)) * (this.bat < 12 ? 0.6 : 1) * (1 - 0.45 * clamp(this.lostT / 1.4, 0, 1));
         const tx = (-sy * cp * f + cy * s * 0.85) * vm, tz = (-cy * cp * f - sy * s * 0.85) * vm;
         let ty = (sp * f + u * 0.8) * vm;
         const gy = World.groundY(this.x, this.z);
         if (this.y - gy > ALT_MAX && ty > 0) ty = 0;
         let ax = (tx - this.vx) * 3.4, ay = (ty - this.vy) * 3.4, az = (tz - this.vz) * 3.4;
         const al = Math.hypot(ax, ay, az);
-        if (al > ACC) { const k = ACC / al; ax *= k; ay *= k; az *= k; }
+        const accM = ai ? BOT_ACC : ACC;
+        if (al > accM) { const k = accM / al; ax *= k; ay *= k; az *= k; }
         this.vx += ax * dt; this.vy += ay * dt; this.vz += az * dt;
         this.thr = damp(this.thr, clamp(0.28 + Math.abs(f) * 0.4 + Math.abs(s) * 0.25 + Math.abs(u) * 0.3 + this.speed / VBOOST * 0.35, 0, 1), 6, dt);
         // крен и клевок камеры по ускорению
@@ -17869,7 +17905,8 @@ const Drone = (() => {
     detonate(d, d.x, d.y, d.z, true);
   }
   /* ---------- бот-пилот: дрон летит сам к ближайшему врагу, а бот стоит на месте (как игрок, пока пилотирует) ---------- */
-  const BOT_YAW = 3.2, BOT_PIT = 2.4, BOT_LIFE = 75, BOT_SCAN = 110;
+  const BOT_YAW = 1.5, BOT_PIT = 1.2, BOT_LIFE = 90, BOT_SCAN = 110;
+  const BOT_VMAX = 13, BOT_VBOOST = 17, BOT_ACC = 12, BOT_HP = 24, BOT_HR = 0.6;   // дрон бота втрое медленнее игрового, крупнее и хрупче: его можно сбить
   /** Ближайшая цель вокруг дрона: боец или техника врага (техника приоритетнее). */
   function botTarget(d) {
     const A = d.ai; let best = null, bd = BOT_SCAN * BOT_SCAN, by = 1;
@@ -17922,7 +17959,7 @@ const Drone = (() => {
     let x = _e.x + fx * 0.7, y = _e.y + 0.1 + fy * 0.7, z = _e.z + fz * 0.7;
     if (World.circleBlocked(x, z, 0.3, y - 0.3, y + 0.3)) { x = _e.x; y = _e.y; z = _e.z; }
     const d = new Fpv(u, x, y, z, yaw, pitch);
-    d.piloted = false;
+    d.piloted = false; d.hr = BOT_HR; d.hp = BOT_HP;
     d.ai = { in: { fwd: 0, str: 0, up: 0, boost: false }, tx, ty, tz, tgt: null, tgtY: 1, t: 0, scanT: 0, idle: 0, avoid: 0, side: Math.random() < 0.5 ? 1 : -1, cut: false };
     d.vx = fx * 3; d.vz = fz * 3; d.vy = 2.5;
     D.list.push(d); u.gad.d--;
@@ -17935,6 +17972,7 @@ const Drone = (() => {
   function puppet(owner, x, y, z, yaw, pitch) {
     if (!D.ready || !owner) return null;
     const d = new Fpv(owner, x, y, z, yaw, pitch);
+    if (owner.__skBot) d.hr = BOT_HR;
     d.puppet = true; d.piloted = false; d.armed = false; d.px = x; d.py = y; d.pz = z; d.pyaw = yaw; d.ppit = pitch; d.nt = performance.now();
     D.list.push(d); return d;
   }
@@ -22086,8 +22124,9 @@ const Game = (() => {
     GM.loading = true;
     const demo = !!(over && over.demo);
     try {
-      G.opts.netBots = null; G.opts.netBotsT = null;                  // сетевые настройки ботов не должны «залипать» в обычном бою
+      G.opts.netBots = null; G.opts.netBotsT = null; G.opts.netNoVeh = false;                  // сетевые настройки ботов не должны «залипать» в обычном бою
       if (over) for (const k in over) if (k in G.opts) G.opts[k] = over[k];
+      Vehicles.noAi = !!G.opts.netNoVeh;
       GM.demo = demo; GM.over = false; GM.stage = 0; GM.adaptK = 1; GM.since = 0; lowT = okT = 0; extraCut = 0;
       // degrade() прошлого матча мог оставить P.want='off' — вернуть авто-режим.
       // Guard обязателен: на первом матче Post ещё не инициализирован (Post.init() ниже).
@@ -22746,7 +22785,8 @@ const EPOCH=rid(8);
 const pendingSnap=new Map();
 /* ---------- общие боты ---------- */
 let botHost=false,botGen=0,botSeq=0,botPktSeq=0,lastBotPkt=0,claimAt=0,busBound=false;
-const botReal=new Map(),dronePup=new Map(),pendBH=new Map();
+const botReal=new Map(),dronePup=new Map(),pendBH=new Map(),vReal=new Map(),vPup=new Map(),vDead=new Set(),recentW=new Map();
+let srvOff=0,srvOffOk=false,matchT0=0;
 function say(s){status.textContent=s}
 function open(){paintTeam();panel.classList.add('open');panel.setAttribute('aria-hidden','false')}
 function close(){panel.classList.remove('open');panel.setAttribute('aria-hidden','true')}
@@ -22793,7 +22833,7 @@ async function connectServer(){
   socket.once('connect',()=>{clearTimeout(timer);resolve()});
   socket.once('connect_error',e=>{clearTimeout(timer);reject(new Error(e.message||'Ошибка подключения к серверу'))});
  });
- bindSocketEvents();return socket;
+ bindSocketEvents();setTimeout(doPing,50);return socket;
 }
 function applyRoomKind(d){if(!d)return;roomMax=Number(d.max)||12;const was=pubRoom;pubRoom=!!d.pub;sendMs=pubRoom?SEND_MS_PUB:SEND_MS_PRIV;if(was!==pubRoom)paintPublicBtn()}
 function resetRoomKind(){teamNote='';botHost=false;botGen=0;lastBotPkt=0;roomMax=12;pubRoom=false;sendMs=SEND_MS_PRIV;$('skNetStart').hidden=false;paintPublicBtn();paintTeam()}
@@ -22819,14 +22859,14 @@ function bindSocketEvents(){
   if(ids.size)remoteUnits.forEach((u,id)=>{if(!ids.has(id)&&!u.__skBot)dropRemote(id)});});
  socket.on('player:left',data=>{const id=data&&(data.id||data);if(id){dropRemote(id);pendingSnap.delete(id)}});
  socket.on('player:offline',data=>{const u=data&&remoteUnits.get(data.id);if(u)u.__skOffline=performance.now()});
- socket.on('match:start',data=>{if(!data)return;beginMatch(data.seed,data.opts,false)});
+ socket.on('match:start',data=>{if(!data)return;matchT0=Number(data.t0)||0;beginMatch(data.seed,data.opts,false)});
  socket.on('player:state',data=>{if(!data)return;const id=data.id;if(id&&id!==PID)receiveState(id,data)});
  socket.on('player:states',arr=>{if(!Array.isArray(arr))return;for(let i=0;i<arr.length;i++){const d=arr[i];if(d&&d.id&&d.id!==PID)receiveState(d.id,d)}});
  socket.on('player:hp',data=>{const u=data&&remoteUnits.get(data.id);if(u&&Number.isFinite(data.hp)&&u.alive)u.hp=Math.max(1,data.hp)});
  socket.on('player:died',data=>{if(!data)return;if(data.id===PID)return; const u=remoteUnits.get(data.id);if(u&&u.alive){u.hp=0;try{u.die({type:'bullet',att:unitById(data.by)||null})}catch(e){u.alive=false}}});
  socket.on('player:respawn',data=>{const u=data&&remoteUnits.get(data.id);if(u){u.__buf=[];u.__skRespawn=true}});
  socket.on('hit:take',takeHit);
- socket.on('bots:state',onBots);socket.on('bot:hit',onBotHit);socket.on('bot:died',onBotDied);socket.on('g:throw',onThrow);socket.on('d:boom',onBoom);
+ socket.on('bots:state',onBots);socket.on('veh:hit',onVehHit);socket.on('veh:died',onVehDied);socket.on('w:evt',onWorld);socket.on('bot:hit',onBotHit);socket.on('bot:died',onBotDied);socket.on('g:throw',onThrow);socket.on('d:boom',onBoom);
  socket.on('room:kicked',data=>{say((data&&data.reason)||'Вы вошли с другого устройства');roomCode='';resetRoomKind();started=false;matchStarted=false;$('skNetHost').disabled=false;$('skNetJoin').disabled=false});
  socket.on('room:error',data=>say((data&&data.message)||'Ошибка комнаты'));
  socket.on('disconnect',reason=>{if(roomCode)say('Связь потеряна ('+reason+'). Пробуем восстановить…')});
@@ -22866,15 +22906,28 @@ function setBotHost(v,gen){
  if(v===botHost)return;
  botHost=v;
  const a=getApi();if(!a||a.G.state!=='play'||!started)return;
+ if(a.Vehicles)a.Vehicles.noAi=!botHost;
  if(botHost)takeOverBots();else releaseBots();
 }
 /* ведущий вышел: боты-копии превращаются в настоящих (на тех же местах) */
 function takeOverBots(){
  const old=[];remoteUnits.forEach((u,id)=>{if(u.__skBot)old.push({id,team:u.team|0,alive:u.alive,x:u.x,y:u.y,z:u.z,yaw:u.yaw})});
  old.forEach(o=>dropRemote(o.id));
+ takeOverVeh();
  reconcileBots(old);
 }
-function releaseBots(){const a=getApi();if(!a||a.G.state!=='play'||!a.adjustBots)return;try{a.adjustBots(0,0);a.adjustBots(1,0)}catch(e){}botReal.clear()}
+function takeOverVeh(){
+ const a=getApi(),V=a&&a.Vehicles;if(!V)return;V.noAi=false;
+ const old=[];vPup.forEach(p=>{if(p.alive&&!p.wreck&&!p.removed)old.push({team:p.team,x:p.x,z:p.z,yaw:p.yaw})});
+ vehDropAll();
+ old.forEach(o=>{try{const v=V.spawn(o.team,o.x,o.z,o.yaw,'bot');if(v)v.slot=nearSlot(o.team,o.x,o.z)}catch(e){}});
+}
+function releaseVeh(){
+ const a=getApi(),V=a&&a.Vehicles;if(!V)return;V.noAi=true;
+ V.list.slice().forEach(v=>{if(v.crewKind==='bot'&&!v.wreck&&!v.puppet){try{if(v.crew)a.Units.remove(v.crew);V.removeVehicle(v)}catch(e){}}});
+ if(V.queue)V.queue.length=0;vReal.clear();
+}
+function releaseBots(){const a=getApi();if(!a||a.G.state!=='play'||!a.adjustBots)return;try{a.adjustBots(0,0);a.adjustBots(1,0)}catch(e){}botReal.clear();releaseVeh()}
 /* довести число настоящих ботов до нужного (только у ведущего) */
 function reconcileBots(old){
  const a=getApi();if(!botHost||!a||a.G.state!=='play'||!a.adjustBots)return;
@@ -22903,7 +22956,13 @@ function botTick(){
  }
  const d=[],dl=a.Drone&&a.Drone.list;
  if(dl)for(let i=0;i<dl.length;i++){const x=dl[i];if(!x.alive||!x.ai||!x.owner||!x.owner.__skBid||x.puppet)continue;d.push([x.owner.__skBid,x.team|0,R2(x.x),R2(x.y),R2(x.z),R3(x.yaw),R3(x.pitch)])}
- socket.volatile.emit('bots:state',{ep:EPOCH,seq:++botPktSeq,ts:Math.round(performance.now()),b,d});
+ const vl=[],VL=a.Vehicles&&a.Vehicles.list;
+ if(VL)for(let i=0;i<VL.length;i++){const x=VL[i];if(!x.alive||x.puppet||x.wreck||x.removed||x.crewKind!=='bot')continue;
+  if(!x.__skKey||x.__skKgen!==botGen){x.__skKey='v'+(botGen*1000+(x.id%1000));x.__skKgen=botGen}
+  vReal.set(x.__skKey,x);
+  vl.push([x.__skKey,x.team|0,R2(x.x),R2(x.y),R2(x.z),R3(x.yaw),R3(x.pitch),R3(x.roll),R3(x.tYaw),R3(x.gPitch),Math.round(x.hp),(x.burning?1:0)|(x.turretJam?2:0)|(x.engDead?4:0)|(x.trackDead[0]?8:0)|(x.trackDead[1]?16:0),R2(x.vf)]);
+ }
+ socket.volatile.emit('bots:state',{ep:EPOCH,seq:++botPktSeq,ts:Math.round(performance.now()),b,d,v:vl});
 }
 setInterval(botTick,100);
 function onBots(d){
@@ -22918,13 +22977,25 @@ function onBots(d){
  const seen=new Set();
  if(Array.isArray(d.d))d.d.forEach(e=>{const k='b:'+e[0];seen.add(k);droneSet(k,remoteUnits.get(e[0]),[e[2],e[3],e[4],e[5],e[6]])});
  dronePup.forEach((p,k)=>{if(k[0]==='b'&&!seen.has(k))droneDrop(k)});
+ const vs=new Set();
+ if(Array.isArray(d.v))d.v.forEach(e=>{vs.add(e[0]);vehSet(e[0],e)});
+ const now=performance.now();
+ vPup.forEach((p,k)=>{if(!vs.has(k)&&p.alive&&!p.wreck&&!p.removed&&now-p.nt>1800){vDead.add(k);try{p.destroy({att:null,type:'blast'})}catch(e){}}});
 }
 /* заявка игрока на попадание по боту: ведущий применяет урон настоящему боту */
 function onBotHit(d){
- if(!botHost||!d)return;const u=botReal.get(d.target);if(!u||!u.alive)return;
+ if(!botHost||!d)return;
+ if(d.type==='drone'){ // заявка на попадание по дрону бота
+  const o=botReal.get(d.target),D=api&&api.Drone;if(!o||!D)return;
+  let at=remoteUnits.get(d.from);if(!at)at=null;
+  for(const x of D.list.slice()){if(x.alive&&x.ai&&x.owner===o){D.allowRemote=true;try{x.damage(Math.min(220,Number(d.dmg)||0),{att:at,type:'bullet',x:x.x,y:x.y,z:x.z})}catch(e){}finally{D.allowRemote=false}}}
+  return}
+ const u=botReal.get(d.target);if(!u||!u.alive)return;
  if(d.type==='blast'||d.type==='cannon')return; // взрыв чужого игрока считается у ведущего самим взрывом (копия броска)
  let att=remoteUnits.get(d.from);if(!att)att=null;
+ u.__skClaim=true;
  try{u.hurt(Math.min(220,Number(d.dmg)||0),{att,type:d.type||'bullet',part:d.hs?'head':'torso',w:d.w||'',x:u.x,y:u.y+1.2,z:u.z,dx:0,dy:0,dz:-1})}catch(e){}
+ u.__skClaim=false;
 }
 function onBotDied(d){
  const u=d&&remoteUnits.get(d.id);if(!u||!u.alive)return;
@@ -22932,8 +23003,8 @@ function onBotDied(d){
 }
 /* бот ведущего попал по живому игроку: копим урон 100 мс и отправляем одной заявкой */
 function queueBotHit(victim,bot,dmg,info){
- const key=victim.__skNetId+'|'+bot.__skBid;let e=pendBH.get(key);
- if(!e){e={target:victim.__skNetId,from:bot.__skBid,bt:bot.team|0,dmg:0,hs:false,w:''};pendBH.set(key,e)}
+ const bid=bot.__skBid||'b0',key=victim.__skNetId+'|'+bid;let e=pendBH.get(key);
+ if(!e){e={target:victim.__skNetId,from:bid,bt:bot.team|0,dmg:0,hs:false,w:''};pendBH.set(key,e)}
  e.dmg+=dmg;if(info&&info.part==='head')e.hs=true;
  const sl=bot.slots&&bot.slots[bot.cur];e.w=(info&&info.w)?String(info.w):(sl?sl.id:'');
  if(e.dmg>=200)flushBH(key);
@@ -22949,6 +23020,28 @@ function maybeClaim(){
 /* броски (гранаты, дым, мины, сигнальные ракеты) и взрывы дронов видят все */
 function bindBus(){
  const a=getApi();if(busBound||!a||!a.bus)return;busBound=true;
+ if(a.Drone)a.Drone.onPuppetHit=(d,dmg,info)=>{
+  if(!socket||!socket.connected||!d.__skKey||d.__skKey[0]!=='b'||!info||info.att!==a.G.player||info.type!=='bullet')return;
+  socket.emit('bot:hit',{target:d.__skKey.slice(2),dmg:Math.min(220,dmg),w:'',hs:false,type:'drone'});
+ };
+ if(a.Vehicles)a.Vehicles.onPuppetHit=(v,dmg,info)=>{
+  if(!socket||!socket.connected||!v.__skKey||info.att!==a.G.player||info.type==='blast')return;
+  socket.emit('veh:hit',{key:v.__skKey,dmg:Math.min(600,dmg),type:info.type||'bullet',kind:info.kind||'',part:info.part||'hull',x:R2(info.x),y:R2(info.y),z:R2(info.z)});
+ };
+ a.bus.on('vehExplode',(v,att)=>{
+  if(!botHost||!started||!socket||!socket.connected||!v||v.puppet||!v.__skKey)return;
+  socket.emit('veh:died',{key:v.__skKey,by:attId(att)});
+ });
+ a.bus.on('propBreak',(x,y,z,mat,rec)=>{
+  if(!started||!socket||!socket.connected||!rec||a.Destruct.netApply)return;
+  if(wSeen(wKey('p'+rec.name,rec.x,0,rec.z)))return;
+  socket.emit('w:evt',{k:'p',n:rec.name,x:R2(rec.x),z:R2(rec.z)});
+ });
+ a.bus.on('breachCall',(x,y,z,r,dx,dz,kind)=>{
+  if(!started||!socket||!socket.connected||a.Destruct.netApply||!(r>=0.6))return;
+  if(wSeen(wKey('b',x,y,z)))return;
+  socket.emit('w:evt',{k:'b',x:R2(x),y:R2(y),z:R2(z),r:R2(r),dx:R2(dx),dz:R2(dz),t:String(kind||'')});
+ });
  a.bus.on('throw',(u,kind)=>{
   if(!started||!socket||!socket.connected||!u||u.__skNetRemote)return;
   if(kind!=='g'&&kind!=='sm'&&kind!=='m'&&kind!=='f')return;
@@ -22978,11 +23071,58 @@ function onBoom(d){
 function droneSet(key,owner,a){
  const D=api&&api.Drone;if(!D||!D.puppet||!owner||!Array.isArray(a))return;
  let p=dronePup.get(key);
- if(!p||!p.alive){p=D.puppet(owner,+a[0]||0,+a[1]||0,+a[2]||0,+a[3]||0,+a[4]||0);if(!p)return;dronePup.set(key,p)}
+ if(!p||!p.alive){p=D.puppet(owner,+a[0]||0,+a[1]||0,+a[2]||0,+a[3]||0,+a[4]||0);if(!p)return;p.__skKey=key;dronePup.set(key,p)}
  p.px=+a[0]||0;p.py=+a[1]||0;p.pz=+a[2]||0;p.pyaw=+a[3]||0;p.ppit=+a[4]||0;p.nt=performance.now();
 }
 function droneDrop(key){const p=dronePup.get(key);if(p){try{api.Drone.dropPuppet(p)}catch(e){}dronePup.delete(key)}}
 function dronePupSweep(){const now=performance.now();dronePup.forEach((p,k)=>{if(!p.alive||now-p.nt>1500)droneDrop(k)})}
+/* ---------- техника ведущего, разрушения, часы матча, скины ---------- */
+function doPing(){if(!socket||!socket.connected)return;const t0=performance.now();socket.emit('net:ping',t0,r=>{ping=Math.round(performance.now()-t0);if(r&&Number.isFinite(r.st)){const off=r.st+ping/2-Date.now();srvOff=srvOffOk?srvOff+(off-srvOff)*.3:off;srvOffOk=true}if(lastRoster.length&&roomCode)renderRoster(lastRoster)})}
+function syncClock(){
+ const a=getApi();if(!a||!started||!matchT0||!srvOffOk||a.G.state!=='play')return;
+ const tgt=(Date.now()+srvOff-matchT0)/1000;
+ if(Number.isFinite(tgt)&&tgt>=0&&Math.abs(tgt-a.G.matchT)>0.35)a.G.matchT=tgt;
+}
+function spawnAs(u,d){
+ const a=api;let forced=false;
+ if(a&&a.Soldier&&a.Soldier.setForceSkin&&d.sk&&(u.team|0)===0){a.Soldier.ensureSkin(d.sk);a.Soldier.setForceSkin(d.sk);forced=true}
+ try{u.spawn(Number(d.x)||0,Number(d.y)||0,Number(d.z)||0,Number(d.yaw)||0)}finally{if(forced)a.Soldier.setForceSkin(null)}
+}
+function nearSlot(team,x,z){const a=getApi(),pts=a&&a.G.map&&a.G.map.bmps&&a.G.map.bmps[team]||[];let best=-1,bd=1e9;pts.forEach((p,i)=>{const d=Math.hypot(p.x-x,p.z-z);if(d<bd){bd=d;best=i}});return best}
+function vehSet(k,e){
+ const V=api&&api.Vehicles;if(!V||!V.puppet||vDead.has(k))return;
+ let p=vPup.get(k);
+ if(!p||p.removed){p=V.puppet(e[1]|0,+e[2]||0,+e[3]||0,+e[4]||0,+e[5]||0);if(!p)return;p.__skKey=k;vPup.set(k,p)}
+ if(p.wreck||!p.alive)return;
+ p.nx=+e[2]||0;p.ny=+e[3]||0;p.nz=+e[4]||0;p.nyaw=+e[5]||0;p.npitch=+e[6]||0;p.nroll=+e[7]||0;p.ntYaw=+e[8]||0;p.ngPitch=+e[9]||0;
+ p.hp=+e[10]||p.hp;p.nt=performance.now();
+ const f=e[11]|0;p.turretJam=!!(f&2);p.engDead=!!(f&4);p.trackDead[0]=!!(f&8);p.trackDead[1]=!!(f&16);
+ if((f&1)&&!p.burning){try{p.ignite()}catch(x){}}
+}
+function vehDropAll(){const V=api&&api.Vehicles;vPup.forEach(p=>{try{if(V&&!p.removed)V.removeVehicle(p)}catch(e){}});vPup.clear();vDead.clear()}
+function onVehDied(d){
+ if(!d)return;vDead.add(d.key);const p=vPup.get(d.key);
+ if(p&&p.alive&&!p.removed){try{p.destroy({att:unitById(d.by)||null,type:'blast'})}catch(e){}}
+}
+function onVehHit(d){
+ const V=api&&api.Vehicles;if(!botHost||!d||!V)return;const v=vReal.get(d.key);if(!v||!v.alive)return;
+ let att=remoteUnits.get(d.from);if(!att)att=null;
+ V.allowRemote=true;try{v.damage(Math.min(600,+d.dmg||0),{att,type:d.type||'bullet',kind:d.kind||'',part:d.part||'hull',x:d.x,y:d.y,z:d.z})}catch(e){}finally{V.allowRemote=false}
+}
+function wKey(a,b,c,d){return a+'|'+Math.round(b/1.5)+'|'+Math.round(c/1.5)+'|'+Math.round(d/1.5)}
+function wSeen(k){const now=performance.now();if(recentW.size>200)recentW.forEach((t,kk)=>{if(now-t>3000)recentW.delete(kk)});const t=recentW.get(k);recentW.set(k,now);return t!==undefined&&now-t<2500}
+function onWorld(d){
+ const a=getApi();if(!a||a.G.state!=='play'||!d)return;
+ if(d.k==='p'){
+  if(wSeen(wKey('p'+d.n,d.x,0,d.z)))return;
+  const L=a.Props.list;let best=null,bd=0.7;
+  for(let i=0;i<L.length;i++){const r=L[i];if(!r.alive||r.name!==d.n)continue;const dd=Math.hypot(r.x-d.x,r.z-d.z);if(dd<bd){bd=dd;best=r}}
+  if(best)try{a.Destruct.netKill(best)}catch(e){}
+ }else if(d.k==='b'){
+  if(wSeen(wKey('b',d.x,d.y,d.z)))return;
+  try{a.Destruct.netBreach(+d.x||0,+d.y||0,+d.z||0,+d.r||1,+d.dx||0,+d.dz||0,d.t||'')}catch(e){}
+ }
+}
 /* ---------- буфер снимков и интерполяция ---------- */
 function pushSnap(u,d,now){
  const b=u.__buf||(u.__buf=[]);
@@ -23016,7 +23156,7 @@ function createRemote(id,d){
  try{
   u=api.Units.create({team:(d.team|0),name:String(d.name||'Игрок').slice(0,14),variant:d.bot?(d.v|0):0,brig:d.bot?(d.br|0):0});
   u.setLoadout('assault','std');
-  u.spawn(Number(d.x)||0,Number(d.y)||0,Number(d.z)||0,Number(d.yaw)||0);
+  spawnAs(u,d);
   u.__skNetRemote=true;u.__skNetId=id;u.__skSeen=performance.now();u.__skSeq=-1;u.__skEp='';if(d.bot)u.__skBot=true;
   u.spawnProt=0;
   u.update=function(dt){
@@ -23047,7 +23187,7 @@ function createRemote(id,d){
     stats.hits++;
     const sl=att.slots&&att.slots[att.cur];
     socket.emit(this.__skBot?'bot:hit':'hit',{target:this.__skNetId,dmg:Math.min(220,dmg),w:sl?sl.id:'',hs:info.part==='head',type:info.type||'bullet'});
-   }else if(botHost&&!this.__skBot&&att&&att.__skBid&&isRealBot(att)&&socket&&socket.connected){queueBotHit(this,att,dmg,info)}
+   }else if(botHost&&!this.__skBot&&att&&((att.__skBid&&isRealBot(att))||(att.isCrew&&att.veh&&!att.veh.puppet))&&socket&&socket.connected){queueBotHit(this,att,dmg,info)}
    return 0;
   };
   remoteUnits.set(id,u);return u;
@@ -23069,7 +23209,7 @@ function receiveState(id,d){
  if(nowAlive)u.__skDeadAt=0;
  if(nowAlive&&!wasAlive){ // возрождение
   u.setLoadout('assault','std');u.spawnProt=0;
-  u.spawn(Number(d.x)||0,Number(d.y)||0,Number(d.z)||0,Number(d.yaw)||0);
+  spawnAs(u,d);
   u.__buf=[];u.__off=undefined;u.__skWeapon='';
  }
  else if(!nowAlive&&wasAlive){
@@ -23107,6 +23247,7 @@ function takeHit(d){
 const R3=v=>Math.round((Number(v)||0)*1000)/1000;
 function localPacket(){
  const p=localPacket0();if(!p)return p;
+ p.sk=(api.Soldier&&api.Soldier.skinId&&api.Soldier.skinId())||'classic';
  const dd=api.Drone&&api.Drone.active;if(dd&&dd.alive&&!dd.puppet)p.dr=[R2(dd.x),R2(dd.y),R2(dd.z),R3(dd.yaw),R3(dd.pitch)];
  return p;
 }
@@ -23135,11 +23276,11 @@ function beginMatch(s,o,announce){
  matchStarted=true;started=true;seed=Number(s)||((Math.random()*1e9)|0);
  const mine={team:a.G.opts.team,primary:a.G.opts.primary,side:a.G.opts.side,role:a.G.opts.role};
  const opts=Object.assign({},o||a.G.opts,mine,{seed,spawnPick:localSpawnPick,infiniteAmmo:true});
- if(pubRoom){const h=humansByTeam();opts.netBots=null;opts.netBotsT=botHost?[Math.max(0,PUB_TEAM-h[0]),Math.max(0,PUB_TEAM-h[1])]:[0,0]}
- else if(!botHost){opts.netBots=0}
+ if(pubRoom){const h=humansByTeam();opts.netNoVeh=!botHost;opts.netBots=null;opts.netBotsT=botHost?[Math.max(0,PUB_TEAM-h[0]),Math.max(0,PUB_TEAM-h[1])]:[0,0]}
+ else if(!botHost){opts.netBots=0;opts.netNoVeh=true}
  say('Загрузка общего матча…');
  Promise.resolve(a.start(opts)).then(ok=>{
-  if(ok){started=true;matchStarted=true;sawPlay=true;seq=0;close();$('skNetLauncher').hidden=true;say('Матч запущен · синхронизация игроков включена'+teamNote);lastBotPkt=0;bindBus();if(botHost)syncBots();else releaseBots()}
+  if(ok){started=true;matchStarted=true;sawPlay=true;seq=0;close();$('skNetLauncher').hidden=true;say('Матч запущен · синхронизация игроков включена'+teamNote);lastBotPkt=performance.now();bindBus();if(botHost)syncBots();else releaseBots();syncClock()}
   else{started=false;matchStarted=false;say('Не удалось запустить матч. Вернись в меню и попробуй снова.')}
  }).catch(e=>{started=false;matchStarted=false;say('Ошибка запуска: '+e.message)});
 }
@@ -23197,22 +23338,22 @@ $('skNetStart').addEventListener('click',async()=>{
 const disconnect=document.createElement('button');disconnect.type='button';disconnect.textContent='ОТКЛЮЧИТЬСЯ';disconnect.style.cssText='width:100%;margin-top:8px';
 disconnect.addEventListener('click',()=>{
  try{if(socket&&socket.connected)socket.emit('room:leave');if(socket)socket.disconnect()}catch(e){}
- remoteUnits.forEach((u)=>{try{api?.Units.remove(u)}catch(e){}});remoteUnits.clear();pendingSnap.clear();botReal.clear();dronePup.clear();pendBH.clear();socket=null;host=false;started=false;matchStarted=false;roomCode='';resetRoomKind();
+ remoteUnits.forEach((u)=>{try{api?.Units.remove(u)}catch(e){}});remoteUnits.clear();pendingSnap.clear();botReal.clear();dronePup.clear();pendBH.clear();vReal.clear();vDead.clear();vPup.clear();matchT0=0;socket=null;host=false;started=false;matchStarted=false;roomCode='';resetRoomKind();
  $('skNetHost').disabled=false;$('skNetJoin').disabled=false;$('skNetStart').disabled=true;say('Отключено');playersBox.textContent='';
 });
 $('skNetCard').appendChild(disconnect);
 // пинг раз в 3 с
-setInterval(()=>{if(!socket||!socket.connected||!roomCode)return;const t0=performance.now();socket.emit('net:ping',t0,()=>{ping=Math.round(performance.now()-t0);if(lastRoster.length)renderRoster(lastRoster)})},3000);
+setInterval(()=>{if(roomCode)doPing()},3000);
 setInterval(()=>{const a=getApi();const st=a&&a.G&&a.G.state;paintTeam();const inMatch=st==='play';
  $('skNetLauncher').hidden=inMatch||st==='loading';
- if(inMatch){sawPlay=true;wrapLocal();bindBus();maybeClaim();dronePupSweep()}
- else if(sawPlay&&st==='menu'){sawPlay=false;started=false;matchStarted=false;remoteUnits.forEach((u,id)=>dropRemote(id));remoteUnits.clear();botReal.clear();dronePup.clear();pendBH.clear();lastBotPkt=0;if(host&&socket&&socket.connected)socket.emit('match:end');if(roomCode)say(pubRoom?'Матч завершён. Открой «Сетевая игра» и нажми «ВСТУПИТЬ В БОЙ».':'Матч завершён. Хост может начать новый.');if(socket)renderRosterLast()}
+ if(inMatch){sawPlay=true;wrapLocal();bindBus();maybeClaim();dronePupSweep();syncClock()}
+ else if(sawPlay&&st==='menu'){sawPlay=false;started=false;matchStarted=false;remoteUnits.forEach((u,id)=>dropRemote(id));remoteUnits.clear();botReal.clear();dronePup.clear();pendBH.clear();vReal.clear();vDead.clear();vPup.clear();recentW.clear();lastBotPkt=0;matchT0=0;if(api&&api.Vehicles)api.Vehicles.noAi=false;if(host&&socket&&socket.connected)socket.emit('match:end');if(roomCode)say(pubRoom?'Матч завершён. Открой «Сетевая игра» и нажми «ВСТУПИТЬ В БОЙ».':'Матч завершён. Хост может начать новый.');if(socket)renderRosterLast()}
  if(inMatch){const now=performance.now();remoteUnits.forEach((u,id)=>{
   const lim=u.__skBot?1800:(u.__skOffline?OFFLINE_DROP_MS:20000);
   if(now-(u.__skSeen||now)>lim){dropRemote(id)}})}
 },300);
-window.__skNetStats=()=>Object.assign({pid:PID,ping,host,room:roomCode,remotes:remoteUnits.size,pub:pubRoom,max:roomMax,botHost,bg:botGen,botUnits:[...remoteUnits.values()].filter(u=>u.__skBot).length,realBots:botReal.size,dronePup:dronePup.size},stats);
-window.__skNetDbg={remoteUnits,botReal,dronePup,unitById,isRealBot,get botHost(){return botHost}};
+window.__skNetStats=()=>Object.assign({pid:PID,ping,host,room:roomCode,remotes:remoteUnits.size,pub:pubRoom,max:roomMax,botHost,bg:botGen,botUnits:[...remoteUnits.values()].filter(u=>u.__skBot).length,vehPup:vPup.size,vehReal:vReal.size,clockOk:srvOffOk,matchT0,realBots:botReal.size,dronePup:dronePup.size},stats);
+window.__skNetDbg={remoteUnits,botReal,dronePup,vReal,vPup,unitById,isRealBot,get botHost(){return botHost}};
 window.addEventListener('beforeunload',()=>{try{if(socket)socket.disconnect()}catch(e){}});
 })();
 </script>
